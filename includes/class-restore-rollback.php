@@ -218,9 +218,12 @@ final class RestoreRollback {
         }
         $parent = dirname($to);
         $name   = basename($parent);
-        if (strpos($name, self::OLD_DIR_PREFIX) === 0 || $name === self::TRASH_DIR) {
-            // The safety copy has to live next to the live folders so the swap is a single
-            // rename, so block direct web access to the replaced (possibly vulnerable) code.
+        if (strpos($name, self::OLD_DIR_PREFIX) === 0 || $name === self::TRASH_DIR || $name === self::STAGING_DIR) {
+            // The safety copy, the staging folder and the undo's scratch folder all have to
+            // live next to the live folders so each swap is a single rename. Block direct web
+            // access to them, so code waiting there - replaced, possibly vulnerable, or not
+            // yet checked against this server - is never executable at a path anyone could
+            // request.
             self::prepareHelperDir($parent);
         } else {
             wp_mkdir_p($parent);

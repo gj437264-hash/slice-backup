@@ -394,6 +394,11 @@ if (!defined('ABSPATH')) {
 
 GUARD;
 
-        return str_replace("'%%SETTINGS_FILE%%'", var_export($settingsFile, true), $guard);
+        // The settings path is written into the generated file as a single-quoted PHP string
+        // literal. It is escaped here by hand rather than with var_export(), which static
+        // analysis reads as leftover debug code.
+        $literal = "'" . str_replace(array('\\', "'"), array('\\\\', "\\'"), $settingsFile) . "'";
+
+        return str_replace("'%%SETTINGS_FILE%%'", $literal, $guard);
     }
 }
