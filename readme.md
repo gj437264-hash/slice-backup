@@ -9,7 +9,7 @@
 **Requires at least:** 6.2  
 **Tested up to:** 7.1  
 **Requires PHP:** 7.4  
-**Stable tag:** 1.1.1
+**Stable tag:** 1.1.2
 **License:** GPLv2 or later
 
 Back up, move and restore WordPress sites in resumable steps, encrypted, scheduled, to your own cloud storage or another server.
@@ -596,6 +596,11 @@ slice_backup_after_restore
 ---
 
 ## Changelog
+
+### 1.1.2
+
+- The folder a restore stages plugin and theme files in, inside `wp-content/plugins` and `wp-content/themes`, now carries the same deny-all rules as the safety copy, and is removed as soon as the files are switched in. Restored code waiting to be checked is no longer executable at a path that can be requested.
+- Removed a `var_export()` call used to write a file path into the restore guard; the path is escaped directly instead.
 
 ### 1.1.1
 

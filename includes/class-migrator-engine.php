@@ -1994,7 +1994,16 @@ class MigratorEngine {
             $key     = (string) $item['key'];
             $entries = @scandir((string) $item['src']); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
             $entries = is_array($entries) ? array_values(array_diff($entries, array('.', '..'))) : array();
-            wp_mkdir_p((string) $item['dst']);
+            if (!empty($item['top']) && in_array($key, array('plugins', 'themes'), true)) {
+                // The staging folder has to sit inside wp-content/plugins and wp-content/themes
+                // so the switch-over is a single rename, and its name is fixed so a restore can
+                // pick up where it left off. Block direct web access to it, so the restored
+                // code waiting there - which may be old or vulnerable - is never executable at
+                // a path anyone could request.
+                RestoreRollback::prepareHelperDir((string) $item['dst']);
+            } else {
+                wp_mkdir_p((string) $item['dst']);
+            }
 
             if (!isset($state['stats'][$key])) {
                 $state['stats'][$key] = array('copied' => 0, 'failed' => 0);
@@ -2022,6 +2031,13 @@ class MigratorEngine {
                     continue;
                 }
                 if (!empty($item['top']) && $key === 'mu_plugins' && in_array($name, array(RestoreGuard::FILE, RestoreGuard::CONFIG_FILE), true)) {
+                    continue;
+                }
+                // The staging folder's own deny rules and index files are not part of the
+                // restored site and must not be overwritten by the bundle's copies of them.
+                if (!empty($item['top']) && in_array($key, array('plugins', 'themes'), true)
+                    && in_array($name, Storage::PROTECTION_FILES, true)
+                ) {
                     continue;
                 }
                 $src = $item['src'] . '/' . $name;
@@ -2111,6 +2127,10 @@ class MigratorEngine {
                     if (!is_string($entry) || $entry === '.' || $entry === '..') {
                         continue;
                     }
+                    // The staging folder's own deny rules and index files stay behind with it.
+                    if (in_array($entry, Storage::PROTECTION_FILES, true)) {
+                        continue;
+                    }
                     $folders[] = array(
                         'component' => $component,
                         'staged'    => $staging . '/' . $entry,
@@ -2152,6 +2172,11 @@ class MigratorEngine {
                 $state['folders'][$i]['hadOld'] = file_exists($folder['old']);
                 $state['done']                   = $i + 1;
                 self::checkpoint($job, 'swap', $state);
+            }
+            // Everything staged is now live: take the staging folders, and the deny rules
+            // written into them, back out of wp-content/plugins and wp-content/themes.
+            foreach (self::stagingRoots() as $root) {
+                RestoreRollback::delete($root . '/' . RestoreRollback::STAGING_DIR);
             }
             $state['phase'] = 'tables';
             self::checkpoint($job, 'swap', $state);

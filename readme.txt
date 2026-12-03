@@ -4,7 +4,7 @@ Tags: backup, migration, restore, cloud backup, encryption
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.1.1
+Stable tag: 1.1.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -121,7 +121,7 @@ The site's authentication keys and salts are themselves only ever used on the si
 
 While a restore is running, Slice Backup adds one temporary must-use plugin, `0-slice-backup-restore-guard.php`. A restore replaces the database and the plugin and theme files over many requests, and that file is what stops a half-copied or PHP-incompatible plugin from taking the site down while it happens: during the restore, a request loads only Slice Backup and no theme code, and visitors get a "back in a few minutes" page. It chooses which plugins a request loads and stops doing so at `plugins_loaded`, so activating or deactivating a plugin yourself during a restore still reads and writes your site's real list — a restore never changes which plugins are active. WordPress loads must-use plugins from `WPMU_PLUGIN_DIR` only, so there is no other location this file could work from. It is removed as soon as the restore ends, removes itself if the restore stops making progress, and is deleted when the plugin is uninstalled.
 
-Everything else Slice Backup writes goes to its own folder inside `wp_upload_dir()` — bundles, each job's working files, the restore guard's settings and the restore report — or to the database, and that folder denies direct web access. A restore also needs two hidden folders beside `wp-content/plugins` and `wp-content/themes`, because the new folders are swapped in with a single rename and the folders they replace are kept there as the safety copy; the safety copy's folder is given a random name and the same deny rules, and is removed when the safety copy is dropped.
+Everything else Slice Backup writes goes to its own folder inside `wp_upload_dir()` — bundles, each job's working files, the restore guard's settings and the restore report — or to the database, and that folder denies direct web access. A restore also needs two hidden folders beside `wp-content/plugins` and `wp-content/themes`, because the new folders are swapped in with a single rename and the folders they replace are kept there as the safety copy: one holds the restored files until the switch-over, the other holds the folders they replaced. Both are given the same deny-all rules as the backup folder, so neither the incoming code nor the replaced code is ever executable at a path that can be requested; the safety copy's folder also gets a random name. The staging folder is removed as soon as the files are switched in, and the safety copy's folder when the safety copy is dropped.
 
 Webhook requests are sent using WordPress's `wp_safe_remote_post()` function, which prevents requests to internal addresses.
 
@@ -212,6 +212,10 @@ Actions: `slice_backup_before_export`, `slice_backup_after_export`, `slice_backu
 
 == Changelog ==
 
+= 1.1.2 =
+* The folder a restore stages plugin and theme files in, inside wp-content/plugins and wp-content/themes, now carries the same deny-all rules as the safety copy, and is removed as soon as the files are switched in. Restored code waiting to be checked is no longer executable at a path that can be requested.
+* Removed a `var_export()` call used to write a file path into the restore guard; the path is escaped directly instead.
+
 = 1.1.1 =
 * The wp-config.php copy kept in a bundle now has its authentication keys, salts, cookie hash and database password removed however they are declared — `define()` or `const`, and with any kind of value, including `getenv()` and other expressions. The redaction uses PHP's own tokenizer.
 * The redacted copy is written as a work file with a random name and a .txt extension, instead of a loose .php file.
@@ -235,6 +239,9 @@ Actions: `slice_backup_before_export`, `slice_backup_after_export`, `slice_backu
 First public beta release. Includes resumable backups and restores, AES-256-GCM encryption, S3-compatible cloud storage, SFTP support, Dropbox support, site-to-site push and pull, scheduled backups, Grandfather-Father-Son retention, serialization-safe URL replacement, PHP compatibility checks, WP-CLI integration, REST API, Multisite migration support, and security-focused backup and transfer workflows.
 
 == Upgrade Notice ==
+
+= 1.1.2 =
+A restore's staging folder inside wp-content/plugins and wp-content/themes is now closed to direct web access and cleared as soon as the restore switches the files in.
 
 = 1.1.1 =
 Security and file-location hardening: stronger wp-config.php redaction, unguessable private locations for a restore's safety copy and for imported bundles, and a restore guard that can no longer affect which plugins are active.
