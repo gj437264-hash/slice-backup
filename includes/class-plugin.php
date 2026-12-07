@@ -70,12 +70,8 @@ final class Plugin {
     public static function deactivate(): void {
         $job = Job::active();
         if ($job !== null && $job->type === 'restore') {
-            // A restore is replacing this site: ask it to stop safely rather than pulling the
-            // guard away mid-copy. The guard chooses which plugins a request loads and stops
-            // doing so at plugins_loaded, so this deactivation (and the active_plugins change
-            // WordPress saves right after this hook returns) is made against the site's real
-            // list and takes effect; the guard removes itself once the restore ends or,
-            // failing that, after RestoreGuard::MAX_IDLE_SECONDS of no progress.
+            // A restore is replacing this site: ask it to stop safely rather than leaving it
+            // half-done. The user's deactivation stands; nothing here activates anything.
             $job->requestCancel();
             return;
         }

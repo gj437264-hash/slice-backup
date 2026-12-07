@@ -288,6 +288,8 @@ class MigratorEngine {
             'targetTheme'   => array((string) get_option('stylesheet'), (string) get_option('template')),
             // Staging tables are named with this prefix until the swap.
             'stagePrefix'   => DbUtil::internalPrefix('s'),
+            // Staged plugin and theme folders wait in a hidden folder with this random name.
+            'stagingDir'    => RestoreRollback::newStagingDirName(),
             'actions'       => array(),
             'summary'       => array('skippedEntries' => array(), 'database' => null, 'replace' => null, 'files' => array(), 'notes' => array()),
         );
@@ -868,18 +870,20 @@ class MigratorEngine {
     }
 
     /**
-     * Runs early on every request while a restore guard is installed: keeps a restore
-     * moving when nobody has the admin page open, and ends one that stopped making
-     * progress for a long time, so the site is never left in maintenance or half-restored.
+     * Runs early on every request: keeps a restore moving through its switch-over phase when
+     * nobody has the admin page open, and ends one that stopped making progress for a long
+     * time, so the site is never left half-restored.
      */
     public static function watchRestore(): void {
-        if (!RestoreGuard::isInstalled()) {
-            return;
-        }
         $job = Job::active();
         if ($job === null || $job->type !== 'restore') {
-            // The restore is over but its guard is still there.
-            RestoreGuard::remove();
+            // A must-use plugin written by an older version is no longer needed.
+            if (RestoreGuard::hasLegacyFile()) {
+                RestoreGuard::remove();
+            }
+            return;
+        }
+        if (empty($job->data['guard'])) {
             return;
         }
         $idle = RestoreGuard::idleSeconds($job);
@@ -927,7 +931,6 @@ class MigratorEngine {
             return;
         }
         try {
-            RestoreGuard::disableInThisRequest();
             if (empty($job->data['swapped'])) {
                 self::discardStaging($job);
                 RestoreLog::add($job, RestoreLog::ACTION, __('The restore stopped before the site was switched over, so the live database, plugins and themes were left exactly as they were. The staging copies were deleted.', 'slice-backup'));
@@ -1002,8 +1005,16 @@ class MigratorEngine {
             RestoreRollback::dropTables(DbUtil::tables($prefix));
         }
         foreach (self::stagingRoots() as $root) {
-            RestoreRollback::delete($root . '/' . RestoreRollback::STAGING_DIR);
+            RestoreRollback::purgeStagingDirs($root);
         }
+    }
+
+    /**
+     * Name of this restore's hidden staging folder inside plugins/ and themes/.
+     */
+    private static function stagingName(Job $job): string {
+        $name = (string) ($job->data['stagingDir'] ?? '');
+        return $name !== '' ? $name : RestoreRollback::STAGING_DIR;
     }
 
     /**
@@ -1052,7 +1063,7 @@ class MigratorEngine {
     /**
      * Writes this server's upload folder settings back into the main site's options table.
      * Done straight after the import touches that table, so the backup folder (and the
-     * running job inside it) never moves, with or without the restore guard.
+     * running job inside it) never moves.
      *
      * @param array<string, string> $values
      */
@@ -1069,11 +1080,10 @@ class MigratorEngine {
     }
 
     /**
-     * After a restore: keep this server's upload folder settings and keep Slice Backup active.
+     * After a restore: keep this server's upload folder settings. Which plugins are active is
+     * never changed here: the user's own choice (including deactivating Slice Backup) stands.
      */
     private static function keepTargetSettings(Job $job): void {
-        // Real settings, real writes: the guard's filters must not hide or block them.
-        RestoreGuard::disableInThisRequest();
         wp_cache_flush();
 
         if (isset($job->data['targetUpload'])) {
@@ -1085,26 +1095,17 @@ class MigratorEngine {
         }
 
         $basename = plugin_basename(SLICE_BACKUP_FILE);
-        $added    = false;
-        if (is_multisite()) {
-            $network = (array) get_site_option('active_sitewide_plugins', array());
-            $site    = (array) get_option('active_plugins', array());
-            if (!isset($network[$basename]) && !in_array($basename, $site, true)) {
-                $network[$basename] = time();
-                update_site_option('active_sitewide_plugins', $network);
-                $added = true;
-            }
-        } else {
-            $active = array_values(array_filter((array) get_option('active_plugins', array()), 'is_string'));
-            if (!in_array($basename, $active, true)) {
-                $active[] = $basename;
-                sort($active);
-                update_option('active_plugins', $active);
-                $added = true;
-            }
-        }
-        if ($added) {
-            RestoreLog::add($job, RestoreLog::ACTION, __('Slice Backup was not active in the restored site and was activated, so this report and the undo option stay available.', 'slice-backup'));
+        $network  = is_multisite() ? (array) get_site_option('active_sitewide_plugins', array()) : array();
+        $site     = (array) get_option('active_plugins', array());
+        if (!isset($network[$basename]) && !in_array($basename, $site, true) && empty($job->data['inactiveLogged'])) {
+            $job->data['inactiveLogged'] = true;
+            RestoreLog::add(
+                $job,
+                RestoreLog::WARNING,
+                __('Slice Backup is not active in the restored site. It was left as it is.', 'slice-backup'),
+                array(),
+                __('Activate Slice Backup from the Plugins screen if you want its restore report and the "Undo this restore" option.', 'slice-backup')
+            );
         }
         wp_cache_flush();
     }
@@ -1118,7 +1119,7 @@ class MigratorEngine {
         if (!is_dir($staging)) {
             return;
         }
-        $target = wp_normalize_path(untrailingslashit(defined('WPMU_PLUGIN_DIR') ? (string) WPMU_PLUGIN_DIR : WP_CONTENT_DIR . '/mu-plugins'));
+        $target = wp_normalize_path(untrailingslashit((string) WPMU_PLUGIN_DIR));
         wp_mkdir_p($target);
 
         // Must-use plugins cannot be switched off: leave out the ones that would fail on this PHP.
@@ -1546,7 +1547,6 @@ class MigratorEngine {
                 $report    = (array) $job->data['report'];
                 $inspector = new CompatibilityInspector();
                 $inspector->setLogger(self::logger($job));
-                RestoreGuard::disableInThisRequest();
                 $inspector->applyShield($report, !empty($job->options['isolate']));
                 $job->data['report'] = $report;
                 self::setProgress($job, __('Protecting the site from incompatible code', 'slice-backup'), 1.0);
@@ -1959,12 +1959,12 @@ class MigratorEngine {
                 'uploads'    => array('uploads', (string) $uploads['basedir']),
                 // Plugins and themes are copied into staging folders and swapped in whole at the end,
                 // so a plugin is never half there while the site runs.
-                'plugins'    => array('plugins', self::stagingRoots()['plugins'] . '/' . RestoreRollback::STAGING_DIR),
-                'themes'     => array('themes', self::stagingRoots()['themes'] . '/' . RestoreRollback::STAGING_DIR),
-                // Must-use plugins load on every request and cannot be held back by the restore
-                // guard, so they are staged here and moved into place when the restore ends.
+                'plugins'    => array('plugins', self::stagingRoots()['plugins'] . '/' . self::stagingName($job)),
+                'themes'     => array('themes', self::stagingRoots()['themes'] . '/' . self::stagingName($job)),
+                // Must-use plugins load on every request and cannot be switched off, so they
+                // are staged here and moved into place when the restore ends.
                 'mu_plugins' => array('mu-plugins', $job->workDir() . '/mu-staging'),
-                'languages'  => array('languages', defined('WP_LANG_DIR') ? WP_LANG_DIR : WP_CONTENT_DIR . '/languages'),
+                'languages'  => array('languages', WP_LANG_DIR),
                 'wp_core'    => array('core', untrailingslashit(ABSPATH)),
             );
             $queue = array();
@@ -1977,7 +1977,7 @@ class MigratorEngine {
             $state = array('queue' => $queue, 'stats' => array(), 'done' => 0);
             // Leftovers of an earlier, interrupted restore.
             foreach (self::stagingRoots() as $root) {
-                RestoreRollback::delete($root . '/' . RestoreRollback::STAGING_DIR);
+                RestoreRollback::purgeStagingDirs($root);
             }
 
             if (!empty($want['root_files']) && is_dir($extract . '/root')) {
@@ -1996,8 +1996,8 @@ class MigratorEngine {
             $entries = is_array($entries) ? array_values(array_diff($entries, array('.', '..'))) : array();
             if (!empty($item['top']) && in_array($key, array('plugins', 'themes'), true)) {
                 // The staging folder has to sit inside wp-content/plugins and wp-content/themes
-                // so the switch-over is a single rename, and its name is fixed so a restore can
-                // pick up where it left off. Block direct web access to it, so the restored
+                // so the switch-over is a single rename, and its random name is kept in the job so
+                // a restore can pick up where it left off. Block direct web access to it, so the restored
                 // code waiting there - which may be old or vulnerable - is never executable at
                 // a path anyone could request.
                 RestoreRollback::prepareHelperDir((string) $item['dst']);
@@ -2101,10 +2101,8 @@ class MigratorEngine {
      */
     private static function swapStep(Job $job, array &$state, float $deadline): bool {
         if (empty($state)) {
-            // From here on, requests load only this plugin and visitors see a maintenance page.
-            if (RestoreGuard::install($job)) {
-                RestoreLog::add($job, RestoreLog::INFO, 'Maintenance mode on: visitors see a "back in a few minutes" page; only Slice Backup loads until the restore ends.');
-            }
+            // From here on, a heartbeat shows whether the restore keeps moving.
+            RestoreGuard::begin($job);
             // Only one safety copy is kept: the previous restore's copy makes room for this one.
             if (RestoreRollback::load() !== null) {
                 $old = RestoreRollback::discard();
@@ -2122,7 +2120,7 @@ class MigratorEngine {
             $folders = array();
             foreach (self::stagingRoots() as $component => $root) {
                 RestoreRollback::purgeOldDirs($root);
-                $staging = $root . '/' . RestoreRollback::STAGING_DIR;
+                $staging = $root . '/' . self::stagingName($job);
                 foreach (is_dir($staging) ? (array) scandir($staging) : array() as $entry) {
                     if (!is_string($entry) || $entry === '.' || $entry === '..') {
                         continue;
@@ -2176,7 +2174,7 @@ class MigratorEngine {
             // Everything staged is now live: take the staging folders, and the deny rules
             // written into them, back out of wp-content/plugins and wp-content/themes.
             foreach (self::stagingRoots() as $root) {
-                RestoreRollback::delete($root . '/' . RestoreRollback::STAGING_DIR);
+                RestoreRollback::purgeStagingDirs($root);
             }
             $state['phase'] = 'tables';
             self::checkpoint($job, 'swap', $state);
@@ -2329,8 +2327,6 @@ class MigratorEngine {
                 break;
 
             case 'restore':
-                // Real settings from here on: the guard's filters would hide them.
-                RestoreGuard::disableInThisRequest();
                 if (!empty($job->data['dbRestored'])) {
                     self::keepTargetSettings($job);
                     // The restored database may name a theme that is not on this server.
@@ -2379,9 +2375,10 @@ class MigratorEngine {
             case 'download':
             case 'pull':
             case 'link_import':
-                if ($job->type === 'pull' || $job->type === 'link_import') {
-                    // The name came from the other site or the share link: keep it only as a
-                    // label and store the bundle under an unguessable name of our own.
+                if ($job->type === 'pull' || $job->type === 'link_import' || !Storage::isOwnName((string) $job->data['name'])) {
+                    // The name came from the other site, the share link or the cloud account:
+                    // keep it only as a label and store the bundle under an unguessable name
+                    // of our own. (A bundle this site made already carries a random token.)
                     $job->data['name'] = wp_unique_filename(Storage::dir(), Storage::importName((string) $job->data['name']));
                 }
                 $final = Storage::dir() . '/' . $job->data['name'];

@@ -42,7 +42,7 @@ $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, Word
 );
 
 // The temporary restore guard (normally removed when a restore ends).
-$slice_backup_mu = wp_normalize_path(untrailingslashit(defined('WPMU_PLUGIN_DIR') ? WPMU_PLUGIN_DIR : WP_CONTENT_DIR . '/mu-plugins'));
+$slice_backup_mu = wp_normalize_path(untrailingslashit(WPMU_PLUGIN_DIR));
 foreach (array('0-slice-backup-restore-guard.php', 'slice-backup-restore-guard.json') as $slice_backup_guard) {
     $slice_backup_guard = $slice_backup_mu . '/' . $slice_backup_guard;
     if (is_file($slice_backup_guard) && strpos((string) file_get_contents($slice_backup_guard, false, null, 0, 600), 'slice-backup-restore-guard') !== false) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reads the header of a local file this plugin wrote.
@@ -58,8 +58,10 @@ if (is_multisite()) {
     restore_current_blog();
 }
 
-$slice_backup_dir = wp_normalize_path(trailingslashit($slice_backup_uploads['basedir']) . 'slice-backup-temp');
-if (!is_dir($slice_backup_dir)) {
+// The storage folder is wp-content/uploads/slice-backup-temp/<32 random hex characters>/.
+// Bundles written by earlier versions sit directly in slice-backup-temp.
+$slice_backup_root = wp_normalize_path(trailingslashit($slice_backup_uploads['basedir']) . 'slice-backup-temp');
+if (!is_dir($slice_backup_root)) {
     return;
 }
 
@@ -70,24 +72,36 @@ require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-direct.php';
 $slice_backup_fs = new WP_Filesystem_Direct(null);
 
 if ($slice_backup_delete_bundles) {
-    $slice_backup_fs->rmdir($slice_backup_dir, true);
+    $slice_backup_fs->rmdir($slice_backup_root, true);
     return;
 }
 
-// Remove everything except finished bundles in the top folder.
-foreach ((array) $slice_backup_fs->dirlist($slice_backup_dir, true, false) as $slice_backup_name => $slice_backup_entry) {
-    $slice_backup_path = $slice_backup_dir . '/' . $slice_backup_name;
-    if ('d' === $slice_backup_entry['type']) {
-        $slice_backup_fs->rmdir($slice_backup_path, true);
-    } elseif (!preg_match('/\.(zip|slicebk)$/i', (string) $slice_backup_name)) {
-        wp_delete_file($slice_backup_path);
+$slice_backup_dirs = array($slice_backup_root);
+foreach ((array) $slice_backup_fs->dirlist($slice_backup_root, true, false) as $slice_backup_name => $slice_backup_entry) {
+    if ('d' === $slice_backup_entry['type'] && preg_match('/^[a-f0-9]{32}$/', (string) $slice_backup_name)) {
+        $slice_backup_dirs[] = $slice_backup_root . '/' . $slice_backup_name;
     }
 }
 
-// Keep the web protection for the bundles that remain.
-$slice_backup_fs->put_contents(
-    $slice_backup_dir . '/.htaccess',
-    "<IfModule mod_authz_core.c>\n\tRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n\tOrder deny,allow\n\tDeny from all\n</IfModule>\n",
-    0644
-);
-$slice_backup_fs->put_contents($slice_backup_dir . '/index.php', "<?php\n// Silence is golden.\n", 0644);
+foreach ($slice_backup_dirs as $slice_backup_dir) {
+    // Remove everything except finished bundles (and the storage folder itself in the top folder).
+    foreach ((array) $slice_backup_fs->dirlist($slice_backup_dir, true, false) as $slice_backup_name => $slice_backup_entry) {
+        $slice_backup_path = $slice_backup_dir . '/' . $slice_backup_name;
+        if ('d' === $slice_backup_entry['type']) {
+            if ($slice_backup_dir === $slice_backup_root && preg_match('/^[a-f0-9]{32}$/', (string) $slice_backup_name)) {
+                continue;
+            }
+            $slice_backup_fs->rmdir($slice_backup_path, true);
+        } elseif (!preg_match('/\.(zip|slicebk)$/i', (string) $slice_backup_name) && !in_array($slice_backup_name, array('.htaccess', 'web.config', 'index.php', 'index.html'), true)) {
+            wp_delete_file($slice_backup_path);
+        }
+    }
+
+    // Keep the web protection for the bundles that remain.
+    $slice_backup_fs->put_contents(
+        $slice_backup_dir . '/.htaccess',
+        "<IfModule mod_authz_core.c>\n\tRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n\tOrder deny,allow\n\tDeny from all\n</IfModule>\n",
+        0644
+    );
+    $slice_backup_fs->put_contents($slice_backup_dir . '/index.php', "<?php\n// Silence is golden.\n", 0644);
+}

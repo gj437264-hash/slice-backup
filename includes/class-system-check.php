@@ -239,8 +239,8 @@ final class SystemCheck {
                 'fail',
                 sprintf(
                     /* translators: %s: Nginx config snippet. */
-                    __('Your web server ignores the .htaccess protection (common with Nginx). Anyone who guesses a file name could download a backup. Ask your host to add: %s', 'slice-backup'),
-                    'location ^~ ' . wp_parse_url(Storage::url(), PHP_URL_PATH) . '/ { deny all; }'
+                    __('Your web server ignores the .htaccess protection (common with Nginx). Backups sit in a folder with a random name, but anyone who learns the address of a backup could download it. Ask your host to add: %s', 'slice-backup'),
+                    'location ^~ ' . preg_replace('#/[a-f0-9]{32}$#', '', (string) wp_parse_url(Storage::url(), PHP_URL_PATH)) . '/ { deny all; }'
                 )
             );
         } else {
@@ -274,7 +274,8 @@ final class SystemCheck {
         $uploads = wp_upload_dir(null, false);
         $storage = '';
         try {
-            $storage = Storage::dir();
+            Storage::dir();
+            $storage = Storage::root();
         } catch (\Throwable $e) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch
             // Nothing to exclude.
         }
@@ -283,8 +284,8 @@ final class SystemCheck {
             'uploads'    => array(array((string) $uploads['basedir']), array($storage)),
             'plugins'    => array(array(WP_PLUGIN_DIR), array(untrailingslashit(SLICE_BACKUP_PATH))),
             'themes'     => array(array(get_theme_root()), array()),
-            'mu_plugins' => array(array(defined('WPMU_PLUGIN_DIR') ? WPMU_PLUGIN_DIR : WP_CONTENT_DIR . '/mu-plugins'), array()),
-            'languages'  => array(array(defined('WP_LANG_DIR') ? WP_LANG_DIR : WP_CONTENT_DIR . '/languages'), array()),
+            'mu_plugins' => array(array(WPMU_PLUGIN_DIR), array()),
+            'languages'  => array(array(WP_LANG_DIR), array()),
             'wp_core'    => array(array(ABSPATH . 'wp-admin', ABSPATH . WPINC), array()),
         );
 

@@ -1,6 +1,7 @@
 <?php
 /**
- * Path jail that prevents "Zip Slip" directory traversal (CWE-22) during extraction.
+ * Path jail that prevents "Zip Slip" directory traversal (CWE-22) during extraction, and
+ * the safe summary of wp-config.php that is stored in a bundle.
  *
  * @package SliceBackup
  */
@@ -14,221 +15,89 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Archive path validation.
+ * Archive path validation and wp-config.php summary.
  */
 final class SecuritySanitizer {
-    /** Constant names whose value must never leave the site in a backup bundle. */
-    private const WP_CONFIG_SECRET_CONSTANTS = array(
-        'AUTH_KEY',
-        'SECURE_AUTH_KEY',
-        'LOGGED_IN_KEY',
-        'NONCE_KEY',
-        'AUTH_SALT',
-        'SECURE_AUTH_SALT',
-        'LOGGED_IN_SALT',
-        'NONCE_SALT',
-        'SECRET_KEY',
-        'SECRET_SALT',
-        'COOKIEHASH',
-        'DB_PASSWORD',
-        'SLICE_BACKUP_ENCRYPTION_PASSPHRASE',
+    /**
+     * Constants whose value is kept in the wp-config.php copy stored in a bundle. Everything
+     * else is left out, so a secret can never travel off-site however wp-config.php declares
+     * it: through define() or const, through a variable assigned earlier, a function call, a
+     * concatenation or an include. Authentication keys, salts, the cookie hash and the
+     * database password are not on this list, and are never copied.
+     */
+    private const WP_CONFIG_KEPT_CONSTANTS = array(
+        'DB_NAME',
+        'DB_USER',
+        'DB_HOST',
+        'DB_CHARSET',
+        'DB_COLLATE',
+        'WP_HOME',
+        'WP_SITEURL',
+        'WPLANG',
+        'WP_DEBUG',
+        'WP_DEBUG_LOG',
+        'WP_DEBUG_DISPLAY',
+        'SCRIPT_DEBUG',
+        'WP_CACHE',
+        'WP_MEMORY_LIMIT',
+        'WP_MAX_MEMORY_LIMIT',
+        'DISABLE_WP_CRON',
+        'ALTERNATE_WP_CRON',
+        'WP_POST_REVISIONS',
+        'AUTOSAVE_INTERVAL',
+        'EMPTY_TRASH_DAYS',
+        'DISALLOW_FILE_EDIT',
+        'DISALLOW_FILE_MODS',
+        'FORCE_SSL_ADMIN',
+        'CONCATENATE_SCRIPTS',
+        'WP_AUTO_UPDATE_CORE',
+        'AUTOMATIC_UPDATER_DISABLED',
+        'WP_ALLOW_MULTISITE',
+        'MULTISITE',
+        'SUBDOMAIN_INSTALL',
+        'DOMAIN_CURRENT_SITE',
+        'PATH_CURRENT_SITE',
+        'SITE_ID_CURRENT_SITE',
+        'BLOG_ID_CURRENT_SITE',
     );
 
-    /** What a redacted value is replaced with, as it appears in the copied file. */
-    private const PLACEHOLDER = "'redacted-by-slice-backup'";
-
     /**
-     * Returns wp-config.php's contents with authentication keys/salts, the cookie hash and
-     * the database password replaced by a placeholder, so a backup bundle never carries them
-     * off-site. Everything else (custom defines, DB_NAME/DB_HOST/DB_USER, site-specific code)
-     * is kept so the file still documents the source site's configuration.
+     * Returns a safe, human-readable summary of wp-config.php for a backup bundle.
      *
-     * Every way of declaring one of those constants is covered: define() and const, with the
-     * value given as a quoted string, a function call such as getenv(), a concatenation, or
-     * any other expression.
+     * Only defines of the constants listed in WP_CONFIG_KEPT_CONSTANTS whose value is a plain
+     * literal (a quoted string without variables, a number, true, false or null), and a
+     * literal $table_prefix, are copied. Every other line is dropped, including keys, salts,
+     * the cookie hash and the database password, so nothing secret is ever written to the
+     * bundle. The copy documents the source site's configuration; it is never executed or
+     * applied.
      */
     public static function redactWpConfig(string $contents): string {
-        $tokenized = self::redactByTokens($contents);
-
-        return $tokenized !== null ? $tokenized : self::redactByPattern($contents);
-    }
-
-    /**
-     * Redacts using PHP's own tokenizer, so the value is recognised whatever shape it has
-     * and a quote, bracket or semicolon inside a key never cuts the replacement short.
-     * Returns null when the tokenizer extension is unavailable.
-     */
-    private static function redactByTokens(string $contents): ?string {
-        if (!function_exists('token_get_all')) {
-            return null;
-        }
-
-        $tokens = @token_get_all($contents); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A wp-config.php with a syntax error still gets redacted, not reported.
-        if (!is_array($tokens) || $tokens === array()) {
-            return null;
-        }
-
-        $out   = '';
-        $total = count($tokens);
-        for ($i = 0; $i < $total; $i++) {
-            $token = $tokens[$i];
-            $text  = is_array($token) ? (string) $token[1] : (string) $token;
-
-            if (is_array($token)) {
-                // const AUTH_KEY = <value>;
-                if ($token[0] === T_CONST) {
-                    $name  = self::next($tokens, $i);
-                    $equal = $name === null ? null : self::next($tokens, $name);
-                    if (
-                        $name !== null && $equal !== null
-                        && is_array($tokens[$name]) && $tokens[$name][0] === T_STRING
-                        && in_array((string) $tokens[$name][1], self::WP_CONFIG_SECRET_CONSTANTS, true)
-                        && $tokens[$equal] === '='
-                    ) {
-                        $end = self::endOfStatement($tokens, $equal + 1);
-                        if ($end !== null) {
-                            $out .= $text . ' ' . $tokens[$name][1] . ' = ' . self::PLACEHOLDER;
-                            $i    = $end - 1;
-                            continue;
-                        }
-                    }
-                }
-
-                // define( 'AUTH_KEY', <value> );
-                // Compared by text, not by token id: PHP 8 reports "\define" as one qualified
-                // name token, which does not exist as a constant on PHP 7.4.
-                if (ltrim(strtolower((string) $token[1]), '\\') === 'define' && !self::isMemberOrDeclaration($tokens, $i)) {
-                    $open = self::next($tokens, $i);
-                    $name = $open === null ? null : self::next($tokens, $open);
-                    $comma = $name === null ? null : self::next($tokens, $name);
-                    if (
-                        $open !== null && $name !== null && $comma !== null
-                        && $tokens[$open] === '('
-                        && is_array($tokens[$name]) && $tokens[$name][0] === T_CONSTANT_ENCAPSED_STRING
-                        && in_array(trim((string) $tokens[$name][1], '\'"'), self::WP_CONFIG_SECRET_CONSTANTS, true)
-                        && $tokens[$comma] === ','
-                    ) {
-                        $end = self::endOfArguments($tokens, $comma + 1);
-                        if ($end !== null) {
-                            $out .= $text . '(' . $tokens[$name][1] . ', ' . self::PLACEHOLDER;
-                            $i    = $end - 1;
-                            continue;
-                        }
-                    }
-                }
-            }
-
-            $out .= $text;
-        }
-
-        return $out;
-    }
-
-    /**
-     * Index of the next token that is not whitespace or a comment, or null at the end.
-     *
-     * @param array<int, array{0: int, 1: string}|string> $tokens
-     */
-    private static function next(array $tokens, int $from): ?int {
-        $total = count($tokens);
-        for ($i = $from + 1; $i < $total; $i++) {
-            if (is_array($tokens[$i]) && in_array($tokens[$i][0], array(T_WHITESPACE, T_COMMENT, T_DOC_COMMENT), true)) {
-                continue;
-            }
-            return $i;
-        }
-        return null;
-    }
-
-    /**
-     * Whether this "define" is a method call or a function/method being declared rather than
-     * a call to PHP's define().
-     *
-     * @param array<int, array{0: int, 1: string}|string> $tokens
-     */
-    private static function isMemberOrDeclaration(array $tokens, int $at): bool {
-        for ($i = $at - 1; $i >= 0; $i--) {
-            if (is_array($tokens[$i]) && in_array($tokens[$i][0], array(T_WHITESPACE, T_COMMENT, T_DOC_COMMENT), true)) {
-                continue;
-            }
-            return is_array($tokens[$i]) && in_array(
-                $tokens[$i][0],
-                array(T_FUNCTION, T_OBJECT_OPERATOR, T_DOUBLE_COLON, T_NEW),
-                true
-            );
-        }
-        return false;
-    }
-
-    /**
-     * Index of the ";" that ends a value expression starting at $from, or null.
-     *
-     * @param array<int, array{0: int, 1: string}|string> $tokens
-     */
-    private static function endOfStatement(array $tokens, int $from): ?int {
-        $depth = 0;
-        $total = count($tokens);
-        for ($i = $from; $i < $total; $i++) {
-            $token = $tokens[$i];
-            // Matched on the token's text: "{" and "${" inside an interpolated string are
-            // reported as their own token types, while the closing "}" is a plain character.
-            $text = is_array($token) ? (string) $token[1] : (string) $token;
-            if ($text === '(' || $text === '[' || $text === '{' || $text === '${') {
-                $depth++;
-            } elseif ($text === ')' || $text === ']' || $text === '}') {
-                if ($depth === 0) {
-                    return null;
-                }
-                $depth--;
-            } elseif (!is_array($token) && $text === ';' && $depth === 0) {
-                return $i;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Index of the ")" that closes an argument list already one level deep, or null.
-     *
-     * @param array<int, array{0: int, 1: string}|string> $tokens
-     */
-    private static function endOfArguments(array $tokens, int $from): ?int {
-        $depth = 1;
-        $total = count($tokens);
-        for ($i = $from; $i < $total; $i++) {
-            $token = $tokens[$i];
-            if (is_array($token)) {
-                continue;
-            }
-            if ($token === '(') {
-                $depth++;
-            } elseif ($token === ')') {
-                $depth--;
-                if ($depth === 0) {
-                    return $i;
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Fallback for the rare build without the tokenizer extension. A key or password may
-     * itself contain quotes, brackets and semicolons, so no pattern can reliably find where
-     * its value ends: any line that names one of these constants is replaced whole. The copy
-     * is documentation of the source site's configuration and is never executed or applied,
-     * so losing a line of context is the right trade against leaking a secret.
-     */
-    private static function redactByPattern(string $contents): string {
-        $names = implode('|', array_map('preg_quote', self::WP_CONFIG_SECRET_CONSTANTS));
-
-        return (string) preg_replace_callback(
-            '/^[^\r\n]*\b(' . $names . ')\b[^\r\n]*(\r?)$/m',
-            static function (array $matches): string {
-                return "define('" . $matches[1] . "', " . self::PLACEHOLDER . ');' . $matches[2];
-            },
-            $contents
+        $names  = implode('|', array_map('preg_quote', self::WP_CONFIG_KEPT_CONSTANTS));
+        $single = "'[^'\\\\\r\n]*'";
+        $double = '"[^"\\\\$\r\n]*"';
+        $value  = '(?:' . $single . '|' . $double . '|-?\d+|true|false|null)';
+        $lines  = array(
+            '<?php',
+            '// Summary of wp-config.php written by Slice Backup.',
+            '// Only non-secret settings are listed. Authentication keys and salts, the cookie hash,',
+            '// the database password and all other code were left out on purpose.',
         );
+
+        // Comments are removed first, so a commented-out define() is not copied.
+        $code = (string) preg_replace('~/\*.*?\*/~s', '', $contents);
+        $code = (string) preg_replace('~^[ \t]*(?://|#)[^\r\n]*$~m', '', $code);
+
+        $pattern = '~^[ \t]*\\\\?define\s*\(\s*([\'"])(' . $names . ')\1\s*,\s*(' . $value . ')\s*\)\s*;~m';
+        if (preg_match_all($pattern, $code, $found, PREG_SET_ORDER)) {
+            foreach ($found as $match) {
+                $lines[] = "define('" . $match[2] . "', " . $match[3] . ');';
+            }
+        }
+        if (preg_match('~^[ \t]*\$table_prefix\s*=\s*(\'[A-Za-z0-9_]*\'|"[A-Za-z0-9_]*")\s*;~m', $code, $prefix)) {
+            $lines[] = '$table_prefix = ' . $prefix[1] . ';';
+        }
+
+        return implode("\n", $lines) . "\n";
     }
 
     /**

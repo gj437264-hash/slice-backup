@@ -36,7 +36,11 @@ final class RestoreRollback {
      */
     public const OLD_DIR_PREFIX = '.slice-backup-old-';
 
-    /** Hidden folder (inside plugins/, themes/) holding a restore's new folders until the swap. */
+    /**
+     * Start of the hidden folder name (inside plugins/, themes/) holding a restore's new
+     * folders until the swap. Each restore adds a random suffix, so the folder never sits at
+     * a path anyone can guess.
+     */
     public const STAGING_DIR = '.slice-backup-staging';
 
     /** Hidden folder used briefly while undoing. */
@@ -103,6 +107,24 @@ final class RestoreRollback {
      */
     public static function newOldDirName(): string {
         return self::OLD_DIR_PREFIX . strtolower(wp_generate_password(16, false));
+    }
+
+    /**
+     * A fresh, unguessable folder name for one restore's staging folder.
+     */
+    public static function newStagingDirName(): string {
+        return self::STAGING_DIR . '-' . strtolower(wp_generate_password(16, false));
+    }
+
+    /**
+     * Deletes every staging folder left in $root, whatever its random suffix.
+     */
+    public static function purgeStagingDirs(string $root): void {
+        foreach (is_dir($root) ? (array) scandir($root) : array() as $entry) {
+            if (is_string($entry) && strpos($entry, self::STAGING_DIR) === 0) {
+                self::delete($root . '/' . $entry);
+            }
+        }
     }
 
     /**
@@ -218,7 +240,7 @@ final class RestoreRollback {
         }
         $parent = dirname($to);
         $name   = basename($parent);
-        if (strpos($name, self::OLD_DIR_PREFIX) === 0 || $name === self::TRASH_DIR || $name === self::STAGING_DIR) {
+        if (strpos($name, self::OLD_DIR_PREFIX) === 0 || $name === self::TRASH_DIR || strpos($name, self::STAGING_DIR) === 0) {
             // The safety copy, the staging folder and the undo's scratch folder all have to
             // live next to the live folders so each swap is a single rename. Block direct web
             // access to them, so code waiting there - replaced, possibly vulnerable, or not
