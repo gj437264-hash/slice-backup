@@ -94,7 +94,8 @@ class StreamingArchiver {
         $uploads   = wp_upload_dir(null, false);
         $uploadDir = rtrim(wp_normalize_path((string) $uploads['basedir']), '/');
         $selfDir   = rtrim(wp_normalize_path(SLICE_BACKUP_PATH), '/');
-        $storage   = Storage::dir();
+        Storage::dir();
+        $storage   = Storage::root(); // Holds the storage folder: nothing in it belongs in a bundle.
 
         $queue    = array();
         $excludes = array();
@@ -140,10 +141,10 @@ class StreamingArchiver {
             $add(WP_PLUGIN_DIR, 'plugins', 'plugins', array($selfDir));
         }
         if (!empty($components['mu_plugins'])) {
-            $add(defined('WPMU_PLUGIN_DIR') ? WPMU_PLUGIN_DIR : WP_CONTENT_DIR . '/mu-plugins', 'mu-plugins', 'mu_plugins', array(RestoreGuard::path(), RestoreGuard::legacyConfigPath()));
+            $add(WPMU_PLUGIN_DIR, 'mu-plugins', 'mu_plugins', array(RestoreGuard::path(), RestoreGuard::legacyConfigPath()));
         }
         if (!empty($components['languages'])) {
-            $add(defined('WP_LANG_DIR') ? WP_LANG_DIR : WP_CONTENT_DIR . '/languages', 'languages', 'languages', array());
+            $add(WP_LANG_DIR, 'languages', 'languages', array());
         }
         if (!empty($components['wp_core'])) {
             $add(ABSPATH . 'wp-admin', 'core/wp-admin', 'wp_core', array());

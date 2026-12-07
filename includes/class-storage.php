@@ -38,30 +38,102 @@ final class Storage {
             return self::$dir;
         }
 
-        $uploads = self::mainSiteUploads();
-        $dir     = wp_normalize_path(trailingslashit((string) $uploads['basedir']) . self::DIR_NAME);
-
-        if (!is_dir($dir) && !wp_mkdir_p($dir)) {
+        $root = self::root();
+        if (!is_dir($root) && !wp_mkdir_p($root)) {
             throw new \RuntimeException(
                 esc_html(sprintf(
                     /* translators: %s: folder path. */
                     __('Could not create the storage folder %s. Make sure wp-content/uploads is writable.', 'slice-backup'),
-                    $dir
+                    $root
                 ))
             );
         }
+        self::protectDirectory($root);
 
+        $segment = self::findVault($root);
+        if ($segment === '') {
+            if (is_file($root . '/jobs/active')) {
+                // A job started by an earlier version still works in the old folder: finish
+                // it there, and move everything into the new folder on a later request.
+                self::$dir = $root;
+                return $root;
+            }
+
+            $dir = $root . '/' . bin2hex(random_bytes(16));
+            if (!wp_mkdir_p($dir)) {
+                throw new \RuntimeException(
+                    esc_html(sprintf(
+                        /* translators: %s: folder path. */
+                        __('Could not create the storage folder %s. Make sure wp-content/uploads is writable.', 'slice-backup'),
+                        $dir
+                    ))
+                );
+            }
+            self::protectDirectory($dir);
+
+            // Two requests can create a folder at the same moment: everyone uses the first by name.
+            $segment = self::findVault($root);
+            if ($root . '/' . $segment !== $dir) {
+                self::removeDirectory($dir);
+            } else {
+                self::moveLegacyContents($root, $dir);
+            }
+        }
+
+        $dir = $root . '/' . $segment;
         self::protectDirectory($dir);
         self::$dir = $dir;
         return $dir;
     }
 
     /**
+     * The folder that holds the storage folder: wp-content/uploads/slice-backup-temp. It
+     * contains nothing but the storage folder, whose name is random and found by looking
+     * inside, so it is not kept in the database and survives a restore that replaces it.
+     */
+    public static function root(): string {
+        $uploads = self::mainSiteUploads();
+        return wp_normalize_path(trailingslashit((string) $uploads['basedir']) . self::DIR_NAME);
+    }
+
+    /**
+     * Name of the random folder inside $root, or an empty string when there is none yet.
+     */
+    private static function findVault(string $root): string {
+        $found = array();
+        foreach ((array) scandir($root) as $entry) {
+            if (is_string($entry) && preg_match('/^[a-f0-9]{32}$/', $entry) === 1 && is_dir($root . '/' . $entry)) {
+                $found[] = $entry;
+            }
+        }
+        sort($found);
+        return $found[0] ?? '';
+    }
+
+    /**
+     * Moves what earlier versions kept directly in the root folder into the random folder.
+     */
+    private static function moveLegacyContents(string $root, string $dir): void {
+        foreach ((array) scandir($root) as $entry) {
+            if (!is_string($entry) || $entry === '.' || $entry === '..' || in_array($entry, self::PROTECTION_FILES, true) || strpos($root . '/' . $entry, $dir) === 0) {
+                continue;
+            }
+            if (preg_match('/^[a-f0-9]{32}$/', $entry) === 1) {
+                continue;
+            }
+            @rename($root . '/' . $entry, $dir . '/' . $entry); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.rename_rename
+        }
+    }
+
+    /**
      * Public URL of the storage folder (used only to test that it is NOT reachable).
      */
     public static function url(): string {
-        $uploads = self::mainSiteUploads();
-        return trailingslashit((string) $uploads['baseurl']) . self::DIR_NAME;
+        $uploads  = self::mainSiteUploads();
+        $base     = trailingslashit(wp_normalize_path((string) $uploads['basedir']));
+        $dir      = self::dir();
+        $relative = strpos($dir, $base) === 0 ? substr($dir, strlen($base)) : self::DIR_NAME;
+        return trailingslashit((string) $uploads['baseurl']) . $relative;
     }
 
     /**
@@ -370,7 +442,10 @@ final class Storage {
             throw new \InvalidArgumentException(esc_html__('The file is empty.', 'slice-backup'));
         }
 
-        $part    = self::dir() . '/' . $uploadId . '.part';
+        // The upload ID comes from the sender and is only a label: the file on disk is named
+        // from a keyed hash of it, so it cannot be predicted (and the same ID always finds
+        // the same file, which is what lets an interrupted upload resume).
+        $part    = self::dir() . '/' . substr(hash_hmac('sha256', $uploadId, basename(self::dir())), 0, 40) . '.part';
         $current = is_file($part) ? self::filesize($part) : 0.0;
         if (abs($offset - $current) > 0.5) {
             return array('complete' => false, 'expected' => $current);
@@ -451,7 +526,7 @@ final class Storage {
     /**
      * Whether a bundle name was generated by this site (encrypted bundles have no readable manifest).
      */
-    private static function isOwnName(string $name): bool {
+    public static function isOwnName(string $name): bool {
         $host = (string) wp_parse_url(home_url(), PHP_URL_HOST);
         $slug = sanitize_title($host !== '' ? $host : 'site');
         return (bool) preg_match('/^' . preg_quote($slug, '/') . '-[a-z0-9-]+-\d{8}-\d{6}-[a-z0-9]{12}\.(zip|slicebk)$/', $name);

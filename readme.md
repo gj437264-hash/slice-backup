@@ -9,7 +9,7 @@
 **Requires at least:** 6.2  
 **Tested up to:** 7.1  
 **Requires PHP:** 7.4  
-**Stable tag:** 1.1.2
+**Stable tag:** 1.1.3
 **License:** GPLv2 or later
 
 Back up, move and restore WordPress sites in resumable steps, encrypted, scheduled, to your own cloud storage or another server.
@@ -341,17 +341,17 @@ The **System** tab tests whether backup bundles can be downloaded directly from 
 
 Archives are checked for **path traversal / Zip Slip** attacks before extraction.
 
-Authentication keys, salts, the cookie hash and the database password are redacted from the `wp-config.php` copy stored in a bundle — whether declared with `define()` or `const`, and whatever the value is (a quoted string, a call such as `getenv()`, or any other expression). The redaction uses PHP's own tokenizer, so a bracket or semicolon inside a key cannot leave part of it behind.
+The wp-config.php copy stored in a bundle is a short summary, not the file itself: it lists only a fixed set of non-secret settings (such as DB_NAME, DB_USER, DB_HOST, WP_DEBUG and the table prefix) whose value is a plain literal. Authentication keys and salts, the cookie hash, the database password and every other line are never copied, however wp-config.php declares them (define(), const, a variable assigned earlier, getenv() or any other expression).
 
 `wp-config.php` contained inside a backup bundle is **never applied during restoration**.
 
 ### Where the plugin writes
 
-Everything Slice Backup writes goes to its own folder inside `wp_upload_dir()` — bundles, each job's working files, the restore guard's settings and the restore report — or to the database, and that folder denies direct web access.
+Everything else Slice Backup writes goes to its own folder inside `wp_upload_dir()`, in `slice-backup-temp/` under a folder with a random 32-character name - bundles, each job's working files and the restore report - or to the database, and that folder denies direct web access. Bundles that are uploaded, downloaded from cloud storage or pulled from another site, and partial uploads, are stored under unguessable names of their own. A restore also needs two hidden folders beside `wp-content/plugins` and `wp-content/themes`, because the new folders are swapped in with a single rename and the folders they replace are kept there as the safety copy: one holds the restored files until the switch-over, the other holds the folders they replaced. Both have random names and the same deny-all rules as the backup folder, so neither the incoming code nor the replaced code is ever executable at a path that can be requested. The staging folder is removed as soon as the files are switched in, and the safety copy's folder when the safety copy is dropped.
 
 Two exceptions, both required by what they do:
 
-- **The restore guard**, `0-slice-backup-restore-guard.php`, a temporary must-use plugin added only while a restore runs. WordPress loads must-use plugins from `WPMU_PLUGIN_DIR` only, so there is no other location it could work from. It keeps restored plugin and theme code from loading half-copied, chooses which plugins a request loads and stops doing so at `plugins_loaded` — so activating or deactivating a plugin during a restore still reads and writes the site's real list, and a restore never changes which plugins are active. It is removed when the restore ends, removes itself if the restore stops making progress, and is deleted on uninstall.
+- **No restore guard.** Slice Backup does not write into the must-use plugins folder, never activates or deactivates plugins by itself, and does not change automatic updates. (Version 1.1.2 and earlier added a temporary must-use plugin while a restore ran; that is gone, and a copy left behind by an older version is deleted.) A restore prepares the new database tables and the plugin and theme folders next to the live ones, checks the restored plugins and theme against this server, then switches everything over in one step. A restored plugin that cannot run on this server is deactivated and listed in the restore report, which also offers "Undo this restore". Slice Backup is never activated for you: if you deactivate it while a restore runs, the restore is stopped safely and it stays deactivated.
 - **Two hidden folders beside `wp-content/plugins` and `wp-content/themes`**, because restored folders are swapped in with a single rename and the folders they replace are kept there as the safety copy. The safety copy's folder is given a random name and the same deny rules, and is removed when the safety copy is dropped.
 
 ### Webhook Security
@@ -430,7 +430,7 @@ The **System** tab warns when a scheduled backup is late.
 Temporary backup files are stored in:
 
 ```text
-wp-content/uploads/slice-backup-temp/
+wp-content/uploads/slice-backup-temp/<random 32-character folder>/
 ```
 
 If cloud storage is configured, copies are also stored in your configured cloud bucket or storage account.
@@ -596,6 +596,12 @@ slice_backup_after_restore
 ---
 
 ## Changelog
+
+### 1.1.3
+- The wp-config.php copy in a bundle is now an allow-list summary: only a fixed set of non-secret settings with plain literal values are copied. Keys, salts, the cookie hash and the database password can no longer reach a bundle, even when wp-config.php assigns them to variables first.
+- Removed the temporary must-use restore guard. Slice Backup no longer writes into the must-use plugins folder, no longer disables automatic updates during a restore, and never re-activates itself: a deactivation during a restore is respected.
+- Backups, partial uploads, job files and the active-job pointer now live in a folder with a random name inside wp-content/uploads/slice-backup-temp/; partial uploads, cloud downloads and the restore staging folder get unguessable names. Existing bundles are moved into the new folder automatically.
+- Paths to must-use plugins and language files use WPMU_PLUGIN_DIR and WP_LANG_DIR directly.
 
 ### 1.1.2
 
