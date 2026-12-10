@@ -22,12 +22,11 @@ final class SecuritySanitizer {
      * Constants whose value is kept in the wp-config.php copy stored in a bundle. Everything
      * else is left out, so a secret can never travel off-site however wp-config.php declares
      * it: through define() or const, through a variable assigned earlier, a function call, a
-     * concatenation or an include. Authentication keys, salts, the cookie hash and the
-     * database password are not on this list, and are never copied.
+     * concatenation or an include. Authentication keys, salts, the cookie hash, the
+     * database user name and the database password are not on this list, and are never copied.
      */
     private const WP_CONFIG_KEPT_CONSTANTS = array(
         'DB_NAME',
-        'DB_USER',
         'DB_HOST',
         'DB_CHARSET',
         'DB_COLLATE',

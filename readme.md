@@ -336,7 +336,7 @@ The **System** tab tests whether backup bundles can be downloaded directly from 
 
 Archives are checked for **path traversal / Zip Slip** attacks before extraction.
 
-The wp-config.php copy stored in a bundle is a short summary, not the file itself: it lists only a fixed set of non-secret settings (such as DB_NAME, DB_USER, DB_HOST, WP_DEBUG and the table prefix) whose value is a plain literal. Authentication keys and salts, the cookie hash, the database password and every other line are never copied, however wp-config.php declares them (define(), const, a variable assigned earlier, getenv() or any other expression).
+The wp-config.php copy stored in a bundle is a short summary, not the file itself: it lists only a fixed set of non-secret settings (such as DB_NAME, DB_HOST, WP_DEBUG and the table prefix) whose value is a plain literal. Authentication keys and salts, the cookie hash, the database user name and password, and every other line are never copied, however wp-config.php declares them (define(), const, a variable assigned earlier, getenv() or any other expression).
 
 `wp-config.php` contained inside a backup bundle is **never applied during restoration**.
 
