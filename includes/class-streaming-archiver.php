@@ -167,7 +167,7 @@ class StreamingArchiver {
                     // wp-content/uploads, under an unguessable name and a .txt extension so
                     // it is never a loose executable PHP file, and it is deleted with the job.
                     $redacted = dirname($listFile) . '/wp-config-redacted-' . strtolower(wp_generate_password(20, false)) . '.txt';
-                    $written  = file_put_contents($redacted, SecuritySanitizer::redactWpConfig((string) file_get_contents($source))); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents, WordPress.WP.AlternativeFunctions.file_system_read_file_get_contents
+                    $written  = file_put_contents($redacted, SecuritySanitizer::redactWpConfig((string) file_get_contents($source))); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents, WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
                     if ($written === false) {
                         // Rather than fall back to the original, leave wp-config.php out.
                         continue;

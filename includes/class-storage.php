@@ -178,9 +178,9 @@ final class Storage {
 
         foreach ($files as $name => $content) {
             $path = $dir . '/' . $name;
-            $current = is_file($path) ? (string) file_get_contents($path) : null;
+            $current = is_file($path) ? (string) file_get_contents($path) : null; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reads a small local protection file this plugin wrote.
             if ($current === null || ($name === '.htaccess' && strpos($current, 'Require all denied') === false)) {
-                file_put_contents($path, $content);
+                file_put_contents($path, $content); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Writes the deny-all protection files into this plugin's own folder.
             }
         }
     }
@@ -665,7 +665,7 @@ final class Storage {
             @set_time_limit(0); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, Squiz.PHP.DiscouragedFunctions.Discouraged -- long-running step; each step is still time-budgeted.
         }
         if (function_exists('apache_setenv')) {
-            @apache_setenv('no-gzip', '1'); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+            @apache_setenv('no-gzip', '1'); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_apache_setenv -- Compression would corrupt the binary bundle download.
         }
         @ini_set('zlib.output_compression', 'Off'); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.PHP.IniSet.Risky, Squiz.PHP.DiscouragedFunctions.Discouraged -- compression would corrupt the binary download.
 
