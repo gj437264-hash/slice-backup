@@ -263,18 +263,13 @@ Differences in WordPress database table prefixes are automatically converted dur
 
 Slice Backup checks the destination site's PHP compatibility before restoring active plugins and themes.
 
-If a plugin is identified as incompatible with the destination PHP version:
+Incompatible plugins and themes are listed in the restore report with the PHP version they need. By default nothing is changed; if one causes a fatal error, WordPress's own recovery mode pauses it.
 
-- The plugin is deactivated.
-- Its files are retained.
-- The affected plugin is reported.
+If you tick "Deactivate incompatible restored plugins and switch away from an incompatible restored theme" on the restore screen (or pass `--isolate` to WP-CLI):
 
-If the active theme is identified as incompatible:
-
-- It is replaced with a default WordPress theme.
-- The change is reported.
-
-This helps prevent a migration from leaving the destination site completely inaccessible because of a PHP compatibility problem.
+- Incompatible restored plugins are deactivated and their files are retained.
+- An incompatible active theme is replaced with another theme that is already installed. Nothing is downloaded.
+- Every change is reported.
 
 ### Multisite
 
@@ -351,7 +346,7 @@ Everything else Slice Backup writes goes to its own folder inside `wp_upload_dir
 
 Two exceptions, both required by what they do:
 
-- **No restore guard.** Slice Backup does not write into the must-use plugins folder, never activates or deactivates plugins by itself, and does not change automatic updates. (Version 1.1.2 and earlier added a temporary must-use plugin while a restore ran; that is gone, and a copy left behind by an older version is deleted.) A restore prepares the new database tables and the plugin and theme folders next to the live ones, checks the restored plugins and theme against this server, then switches everything over in one step. A restored plugin that cannot run on this server is deactivated and listed in the restore report, which also offers "Undo this restore". Slice Backup is never activated for you: if you deactivate it while a restore runs, the restore is stopped safely and it stays deactivated.
+- **No restore guard.** Slice Backup does not write into the must-use plugins folder, never activates or deactivates plugins or themes by itself, and does not change automatic updates. (Version 1.1.2 and earlier added a temporary must-use plugin while a restore ran; that is gone, and a copy left behind by an older version is deleted.) A restore prepares the new database tables and the plugin and theme folders next to the live ones, checks the restored plugins and theme against this server, then switches everything over in one step. A restored plugin or theme that cannot run on this server is listed in the restore report, which also offers "Undo this restore"; it is deactivated or replaced only if you ticked the opt-in option on the restore screen. Slice Backup is never activated for you: if you deactivate it while a restore runs, the restore is stopped safely and it stays deactivated.
 - **Two hidden folders beside `wp-content/plugins` and `wp-content/themes`**, because restored folders are swapped in with a single rename and the folders they replace are kept there as the safety copy. The safety copy's folder is given a random name and the same deny rules, and is removed when the safety copy is dropped.
 
 ### Webhook Security
@@ -598,6 +593,7 @@ slice_backup_after_restore
 ## Changelog
 
 ### 1.1.3
+- Restores no longer deactivate plugins or switch themes on their own. Doing so is an option on the restore screen (and `--isolate` in WP-CLI) that is off by default; when it is off, incompatible plugins and themes are only listed in the restore report. When it is on, plugins are deactivated with `deactivate_plugins()` and only a theme that is already installed is switched to. Slice Backup no longer downloads a theme from WordPress.org.
 - The wp-config.php copy in a bundle is now an allow-list summary: only a fixed set of non-secret settings with plain literal values are copied. Keys, salts, the cookie hash and the database password can no longer reach a bundle, even when wp-config.php assigns them to variables first.
 - Removed the temporary must-use restore guard. Slice Backup no longer writes into the must-use plugins folder, no longer disables automatic updates during a restore, and never re-activates itself: a deactivation during a restore is respected.
 - Backups, partial uploads, job files and the active-job pointer now live in a folder with a random name inside wp-content/uploads/slice-backup-temp/; partial uploads, cloud downloads and the restore staging folder get unguessable names. Existing bundles are moved into the new folder automatically.
