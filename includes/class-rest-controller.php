@@ -273,7 +273,9 @@ final class RestController {
         try {
             $params  = (array) $request->get_json_params();
             $options = array(
-                'isolate_conflicts' => !empty($params['isolate_conflicts']),
+                // Plugins and themes are only changed when the user ticks the option on this site's own
+                // restore screen (or passes --isolate to WP-CLI), never because a request asks for it.
+                'isolate_conflicts' => false,
                 'passphrase'        => (string) ($params['passphrase'] ?? ''),
             );
             foreach (MigratorEngine::COMPONENTS as $key) {

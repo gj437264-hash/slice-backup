@@ -440,15 +440,15 @@ $slice_backup_problems = array_filter(
                             <?php endforeach; ?>
                         </div>
                         <label class="slicebk-check slicebk-check--boxed">
-                            <input type="checkbox" name="isolate_conflicts" value="1" checked>
+                            <input type="checkbox" name="isolate_conflicts" value="1">
                             <span>
-                                <strong><?php esc_html_e('Protect the site from incompatible plugins and themes', 'slice-backup'); ?></strong>
+                                <strong><?php esc_html_e('Deactivate incompatible restored plugins and switch away from an incompatible restored theme', 'slice-backup'); ?></strong>
                                 <small>
                                     <?php
                                     echo esc_html(
                                         sprintf(
                                             /* translators: %s: PHP version. */
-                                            __('Plugins that would crash on PHP %s are deactivated (files kept), and a crashing active theme is swapped for a default theme.', 'slice-backup'),
+                                            __('Off by default. If you tick this, restored plugins that cannot run on PHP %s are deactivated (their files are kept), and an active restored theme that cannot run is replaced by another theme that is already installed. Nothing is downloaded. If you leave it off, nothing is changed: incompatible plugins and themes are listed in the restore report, and WordPress recovery mode pauses any that cause a fatal error.', 'slice-backup'),
                                             PHP_VERSION
                                         )
                                     );

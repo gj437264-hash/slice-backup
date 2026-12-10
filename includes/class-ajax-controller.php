@@ -132,7 +132,7 @@ final class AjaxController {
                         'new_url'            => esc_url_raw(self::post('new_url')),
                         'old_network_domain' => sanitize_text_field(self::post('old_network_domain')),
                         'new_network_domain' => sanitize_text_field(self::post('new_network_domain')),
-                        'isolate_conflicts'  => self::flag('isolate_conflicts', true),
+                        'isolate_conflicts'  => self::flag('isolate_conflicts', false),
                         'passphrase'         => self::post('passphrase'),
                     );
                     foreach (MigratorEngine::COMPONENTS as $key) {

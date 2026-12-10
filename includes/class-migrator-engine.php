@@ -263,7 +263,7 @@ class MigratorEngine {
             array(
                 'filename'           => $filename,
                 'want'               => $want,
-                'isolate'            => self::truthy($options['isolate_conflicts'] ?? true),
+                'isolate'            => self::truthy($options['isolate_conflicts'] ?? false),
                 'old_url'            => esc_url_raw((string) ($options['old_url'] ?? '')),
                 'new_url'            => esc_url_raw((string) ($options['new_url'] ?? '')),
                 'old_network_domain' => sanitize_text_field((string) ($options['old_network_domain'] ?? '')),
@@ -1362,7 +1362,7 @@ class MigratorEngine {
                 if (empty($state)) {
                     $body = array(
                         'filename'          => (string) $job->data['remoteName'],
-                        'isolate_conflicts' => true,
+                        'isolate_conflicts' => false,
                         'passphrase'        => !empty($job->options['encrypt']) ? Crypto::open((string) $job->options['passphrase']) : '',
                     );
                     foreach ((array) $job->options['components'] as $component => $included) {
@@ -2329,14 +2329,27 @@ class MigratorEngine {
             case 'restore':
                 if (!empty($job->data['dbRestored'])) {
                     self::keepTargetSettings($job);
-                    // The restored database may name a theme that is not on this server.
+                    // The restored database may name a theme that is not on this server. Only with the
+                    // user's opt-in is another installed theme switched on; otherwise it is just reported.
                     $finalInspector = new CompatibilityInspector();
                     $finalInspector->setLogger(self::logger($job));
-                    $missing = $finalInspector->safeBoot(array(), array(), (array) ($job->data['targetTheme'] ?? array()));
+                    $missing = !empty($job->options['isolate'])
+                        ? $finalInspector->safeBoot(array(), array(), (array) ($job->data['targetTheme'] ?? array()))
+                        : array();
+                    if (empty($job->options['isolate'])) {
+                        $stylesheet = (string) get_option('stylesheet');
+                        if ($stylesheet !== '' && !is_dir(get_theme_root() . '/' . $stylesheet)) {
+                            $job->warnings[] = sprintf(
+                                /* translators: %s: theme folder name. */
+                                __('The restored site uses the theme "%s", which is not installed here. Upload that theme, or activate another one from Appearance > Themes.', 'slice-backup'),
+                                $stylesheet
+                            );
+                        }
+                    }
                     if (!empty($missing)) {
                         $job->warnings[] = sprintf(
                             /* translators: %s: theme folder name. */
-                            __('The restored site uses the theme "%s", which is not installed here, so another theme was switched on. Upload that theme and activate it.', 'slice-backup'),
+                            __('The restored site uses the theme "%s", which is not installed here, so another installed theme was switched on at your request. Upload that theme and activate it.', 'slice-backup'),
                             implode(', ', $missing)
                         );
                     }

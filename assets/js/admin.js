@@ -1585,6 +1585,9 @@
 				icon('dashicons-shield'),
 				sprintf(__('Compatibility with PHP %1$s: %2$d OK, %3$d warnings, %4$d conflicts', D), compat.targetPhp, s.compatibleCount || 0, s.warningCount || 0, s.conflictCount || 0)
 			]));
+			if (compat.shieldApplied === false && (s.conflictCount || 0) > 0) {
+				wrap.appendChild(el('p', { className: 'slicebk-muted', text: __('No plugin or theme was deactivated or switched, because that option was off. If one of these causes a fatal error, WordPress recovery mode pauses it; update it or deactivate it yourself.', D) }));
+			}
 			var tbody = el('tbody');
 			compat.items.forEach(function (item) {
 				tbody.appendChild(el('tr', { className: 'is-' + item.status }, [
