@@ -2,7 +2,7 @@
 Contributors: gj437264
 Tags: backup, migration, restore, cloud backup, encryption
 Requires at least: 6.2
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
 Stable tag: 1.1.3
 License: GPLv2 or later
