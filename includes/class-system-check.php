@@ -211,7 +211,7 @@ final class SystemCheck {
 
         $name  = 'probe-' . strtolower(wp_generate_password(16, false)) . '.txt';
         $token = wp_generate_password(24, false);
-        file_put_contents($dir . '/' . $name, $token);
+        file_put_contents($dir . '/' . $name, $token); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Writes a throw-away probe file to test whether the backup folder is reachable from the web.
 
         $response = wp_remote_get(
             Storage::url() . '/' . $name,
