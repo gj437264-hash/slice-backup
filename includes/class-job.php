@@ -85,7 +85,7 @@ final class Job {
             if (!$active->isStalled()) {
                 throw new \RuntimeException(esc_html__('Another backup or restore is already running. Wait for it to finish or cancel it, then try again.', 'slice-backup'));
             }
-            // Through the engine, so a stalled restore is ended safely (problem plugins off, guard removed).
+            // Through the engine, so a stalled restore is ended safely (staging removed or the live site checked, heartbeat cleared).
             if (!MigratorEngine::endStalled($active, __('Stopped because it stalled and a new job was started.', 'slice-backup'))) {
                 throw new \RuntimeException(esc_html__('Another backup or restore is still finishing. Try again in a minute.', 'slice-backup'));
             }

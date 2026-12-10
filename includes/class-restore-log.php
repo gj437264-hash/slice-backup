@@ -3,7 +3,7 @@
  * Detailed log of what a job did, kept as a report for later.
  *
  * Every step, timing, recovered crash, compatibility finding and action taken
- * (plugins switched off, theme changed or downloaded, tables and folders swapped)
+ * (plugins deactivated or a theme switched when the user chose that, tables and folders swapped)
  * is written to a log file in the job folder. When the job ends the log is kept in
  * the protected backup folder, where it can be downloaded from the admin screen.
  * Actions the site owner may need to follow up on are also collected in a short list

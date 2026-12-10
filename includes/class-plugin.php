@@ -225,7 +225,7 @@ final class Plugin {
             ),
             'root_files' => array(
                 'label'       => __('Server config files', 'slice-backup'),
-                'description' => __('wp-config.php, .htaccess, robots.txt and similar. Authentication keys/salts and the database password are redacted before wp-config.php is stored.', 'slice-backup'),
+                'description' => __('wp-config.php, .htaccess, robots.txt and similar. For wp-config.php only a short summary of non-secret settings is stored; authentication keys, salts and database credentials are never copied.', 'slice-backup'),
                 'icon'        => 'dashicons-media-code',
             ),
             'wp_core'    => array(
