@@ -119,12 +119,8 @@ final class Peer {
             return $deny(__('Invalid transfer signature. Check that the key was copied completely.', 'slice-backup'));
         }
 
-        // Single use: a captured request cannot be replayed. add_option() is used instead of
-        // get/set on a transient because the option_name column has a UNIQUE key, so the
-        // database itself rejects a second insert for the same nonce even if two requests
-        // reach this check at the same instant; a transient's get-then-set has no such
-        // guarantee, and on an external object cache it can also be evicted early, which
-        // would let an identical captured request through again within the signed window.
+        // Single use: a captured request cannot be replayed. The nonce is claimed with a single
+        // INSERT IGNORE (see claimNonce()), so of two simultaneous copies exactly one succeeds.
         if (!self::claimNonce($nonce)) {
             return $deny(__('This request was already used.', 'slice-backup'));
         }
@@ -133,22 +129,36 @@ final class Peer {
     }
 
     /**
-     * Atomically claims a nonce so it can never be accepted twice. Returns false when it was
-     * already claimed (a replay). Also sweeps a few long-expired markers so this table never
-     * grows unbounded; expired rows are harmless for security (the timestamp check alone
-     * already rejects anything that old), so the sweep only needs to be best-effort.
+     * Claims a nonce so it can never be accepted twice. Returns false when it was already
+     * claimed (a replay).
+     *
+     * The claim is one INSERT IGNORE on the options table, whose option_name column has a
+     * UNIQUE key: the database lets exactly one of any number of concurrent inserts for the
+     * same name succeed, and the others affect zero rows. (add_option() is not used: it runs
+     * INSERT ... ON DUPLICATE KEY UPDATE, which can report success for a duplicate whose
+     * value differs, and a transient can be evicted early.) The stored value is the time
+     * after which the nonce no longer matters, because the timestamp check already rejects
+     * anything older than MAX_SKEW. Expired claims are swept now and then on this same path.
      */
     private static function claimNonce(string $nonce): bool {
         global $wpdb;
 
-        $key = 'slice_backup_peer_n_' . md5($nonce);
-        if (!add_option($key, (string) (time() + 2 * self::MAX_SKEW), '', 'no')) {
+        $key     = 'slice_backup_peer_n_' . md5($nonce);
+        $expires = time() + 2 * self::MAX_SKEW;
+
+        // Direct query on purpose: the atomic claim needs INSERT IGNORE, and the row is never read through the options cache.
+        $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            $wpdb->prepare(
+                "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                $key,
+                (string) $expires
+            )
+        );
+        if ((int) $wpdb->rows_affected !== 1) {
             return false;
         }
 
         if (wp_rand(1, 50) === 1) {
-            // Bulk delete by a wildcarded option_name: no wp_cache_* equivalent applies, and
-            // the option names being swept were never individually cached by this plugin.
             $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
                 $wpdb->prepare(
                     "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s AND CAST(option_value AS UNSIGNED) < %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
