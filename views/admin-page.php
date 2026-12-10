@@ -193,7 +193,7 @@ $slice_backup_problems = array_filter(
                             <input type="checkbox" name="encrypt" value="1" id="slicebk-export-encrypt" <?php checked(!empty($view['settings']['encryption']['by_default'])); ?> <?php disabled(!$view['cryptoReady']); ?>>
                             <span>
                                 <strong><span class="dashicons dashicons-lock" aria-hidden="true"></span> <?php esc_html_e('Encrypt with AES-256', 'slice-backup'); ?></strong>
-                                <small><?php echo $view['cryptoReady'] ? esc_html__('Without the passphrase nobody can open the bundle, including the database password inside it.', 'slice-backup') : esc_html__('Unavailable: this server lacks the PHP OpenSSL extension.', 'slice-backup'); ?></small>
+                                <small><?php echo $view['cryptoReady'] ? esc_html__('Without the passphrase nobody can open the bundle.', 'slice-backup') : esc_html__('Unavailable: this server lacks the PHP OpenSSL extension.', 'slice-backup'); ?></small>
                             </span>
                         </label>
                         <div class="slicebk-indent" id="slicebk-export-passphrase-row" hidden>
@@ -269,7 +269,7 @@ $slice_backup_problems = array_filter(
                     </p>
                     <div class="slicebk-callout slicebk-callout--warning" id="slicebk-config-warning" hidden>
                         <span class="dashicons dashicons-lock" aria-hidden="true"></span>
-                        <p><?php esc_html_e('Includes wp-config.php, which contains your database password. Keep this bundle private.', 'slice-backup'); ?></p>
+                        <p><?php esc_html_e('Includes a short summary of wp-config.php: a few non-secret settings only, never authentication keys, salts or database credentials. Keep this bundle private anyway.', 'slice-backup'); ?></p>
                     </div>
                     <p class="slicebk-error-text" id="slicebk-export-empty" hidden><?php esc_html_e('Select at least one item.', 'slice-backup'); ?></p>
                     <button type="submit" class="button button-primary button-hero slicebk-block" id="slicebk-export-start">

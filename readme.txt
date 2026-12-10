@@ -223,7 +223,7 @@ Actions: `slice_backup_before_export`, `slice_backup_after_export`, `slice_backu
 * Removed a `var_export()` call used to write a file path into the restore guard; the path is escaped directly instead.
 
 = 1.1.1 =
-* The wp-config.php copy kept in a bundle now has its authentication keys, salts, cookie hash and database password removed however they are declared — `define()` or `const`, and with any kind of value, including `getenv()` and other expressions. The redaction uses PHP's own tokenizer.
+* The wp-config.php copy kept in a bundle now has its authentication keys, salts, cookie hash and database password left out however they are declared — `define()` or `const`, and with any kind of value, including `getenv()` and other expressions.
 * The redacted copy is written as a work file with a random name and a .txt extension, instead of a loose .php file.
 * The restore guard no longer keeps its settings in the must-use plugins folder; they live with the restore job's other working files under wp-content/uploads. Only the must-use plugin itself, which can work nowhere else, is still written there.
 * The restore guard stops choosing which plugins load at `plugins_loaded`, so activating or deactivating a plugin while a restore runs always reads and writes the site's real list. A restore can no longer switch other plugins off by saving a masked list back.

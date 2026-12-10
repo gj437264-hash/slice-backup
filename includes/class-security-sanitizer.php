@@ -66,7 +66,7 @@ final class SecuritySanitizer {
      * Only defines of the constants listed in WP_CONFIG_KEPT_CONSTANTS whose value is a plain
      * literal (a quoted string without variables, a number, true, false or null), and a
      * literal $table_prefix, are copied. Every other line is dropped, including keys, salts,
-     * the cookie hash and the database password, so nothing secret is ever written to the
+     * the cookie hash and the database user name and password, so nothing secret is ever written to the
      * bundle. The copy documents the source site's configuration; it is never executed or
      * applied.
      */
@@ -79,7 +79,7 @@ final class SecuritySanitizer {
             '<?php',
             '// Summary of wp-config.php written by Slice Backup.',
             '// Only non-secret settings are listed. Authentication keys and salts, the cookie hash,',
-            '// the database password and all other code were left out on purpose.',
+            '// the database user name and password and all other code were left out on purpose.',
         );
 
         // Comments are removed first, so a commented-out define() is not copied.

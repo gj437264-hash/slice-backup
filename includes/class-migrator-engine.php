@@ -891,7 +891,7 @@ class MigratorEngine {
             return;
         }
         if ($idle > RestoreGuard::MAX_IDLE_SECONDS) {
-            self::endStalled($job, __('The restore stopped making progress for two hours and was ended. Plugins and themes that might not load were switched off so the site works; run the restore again to finish it.', 'slice-backup'));
+            self::endStalled($job, __('The restore stopped making progress for two hours and was ended. Check the site, then run the restore again to finish it, or use "Undo this restore" on the Restore tab.', 'slice-backup'));
             return;
         }
         // Nudge it at most once a minute.
@@ -923,7 +923,7 @@ class MigratorEngine {
      *
      * Before the swap the live site was never changed: the staging tables and folders are
      * simply deleted (an automatic rollback). After the swap the restored site is live:
-     * detected conflicts are switched off, this server's settings are kept, and the safety
+     * detected conflicts are switched off only if the user chose that option, this server's settings are kept, and the safety
      * copy stays available for undo.
      */
     private static function endRestoreSafely(Job $job): void {
