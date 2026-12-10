@@ -1,0 +1,15 @@
+# Secrets and credentials
+credentials*.txt
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+
+# Release packages and local tooling
+slice-backup-*.zip
+*.zip
+.claude/
+node_modules/
