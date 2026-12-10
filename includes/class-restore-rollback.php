@@ -49,6 +49,12 @@ final class RestoreRollback {
     /** Site option holding the safety-copy record. */
     public const OPTION = 'slice_backup_rollback';
 
+    /** WP-Cron event that deletes the safety copy once it is old enough. */
+    public const CLEANUP_HOOK = 'slice_backup_cleanup_safety_copy';
+
+    /** How long a restore's safety copy is kept before it is deleted automatically. */
+    public const KEEP_SECONDS = 7 * DAY_IN_SECONDS;
+
     /**
      * The safety-copy record lives in the database, not in a file: it is privileged data
      * (it names the tables and folders an undo would swap back) and belongs nowhere a
@@ -76,6 +82,58 @@ final class RestoreRollback {
      */
     private static function forget(): void {
         update_site_option(self::OPTION, false);
+        wp_clear_scheduled_hook(self::CLEANUP_HOOK);
+    }
+
+    /**
+     * Schedules the one clean-up event, for the moment the safety copy is KEEP_SECONDS old.
+     * Does nothing when there is no safety copy. Any earlier event is replaced, so there is
+     * never more than one.
+     */
+    public static function scheduleCleanup(): void {
+        $record = self::load();
+        if ($record === null) {
+            return;
+        }
+        wp_clear_scheduled_hook(self::CLEANUP_HOOK);
+        wp_schedule_single_event(max((int) ($record['created'] ?? 0) + self::KEEP_SECONDS, time() + MINUTE_IN_SECONDS), self::CLEANUP_HOOK);
+    }
+
+    /**
+     * The scheduled clean-up. Removes leftover staging folders, and deletes the safety copy (the
+     * replaced plugin and theme folders and database tables) once it is KEEP_SECONDS old. The
+     * replaced folders hold old code that must not stay in a folder a web server may serve.
+     * Waits while a job is running, because a restore may be using these folders.
+     */
+    public static function cleanup(): void {
+        try {
+            $busy = Job::active() !== null;
+        } catch (\Throwable $e) {
+            $busy = false;
+        }
+        if ($busy) {
+            wp_clear_scheduled_hook(self::CLEANUP_HOOK);
+            wp_schedule_single_event(time() + HOUR_IN_SECONDS, self::CLEANUP_HOOK);
+            return;
+        }
+
+        $roots = array(wp_normalize_path(untrailingslashit(WP_PLUGIN_DIR)), wp_normalize_path(untrailingslashit(get_theme_root())));
+        foreach ($roots as $root) {
+            self::purgeStagingDirs($root);
+        }
+
+        $record = self::load();
+        if ($record !== null && time() < (int) ($record['created'] ?? 0) + self::KEEP_SECONDS) {
+            self::scheduleCleanup();
+            return;
+        }
+        if ($record !== null) {
+            self::discard();
+        }
+        // With no safety copy left, any safety-copy folder still on disk is an orphan.
+        foreach ($roots as $root) {
+            self::purgeOldDirs($root);
+        }
     }
 
     /**

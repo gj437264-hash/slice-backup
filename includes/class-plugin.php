@@ -62,6 +62,8 @@ final class Plugin {
             // Shown on the System tab instead of breaking activation.
         }
         Scheduler::reschedule();
+        // A safety copy kept from before the plugin was deactivated is still due to be deleted.
+        RestoreRollback::scheduleCleanup();
     }
 
     /**
@@ -79,6 +81,7 @@ final class Plugin {
         RestoreGuard::remove();
         wp_clear_scheduled_hook(Scheduler::HOOK);
         wp_unschedule_hook(MigratorEngine::TICK_HOOK);
+        wp_clear_scheduled_hook(RestoreRollback::CLEANUP_HOOK);
     }
 
     /**
