@@ -24,6 +24,7 @@ final class Scheduler {
         add_filter('cron_schedules', array(__CLASS__, 'intervals')); // phpcs:ignore WordPress.WP.CronInterval.ChangeDetected
         add_action(self::HOOK, array(__CLASS__, 'run'));
         add_action(MigratorEngine::TICK_HOOK, array(MigratorEngine::class, 'cronTick'));
+        add_action(RestoreRollback::CLEANUP_HOOK, array(RestoreRollback::class, 'cleanup'));
     }
 
     /**

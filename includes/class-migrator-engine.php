@@ -2356,6 +2356,8 @@ class MigratorEngine {
                 }
                 self::placeMuPlugins($job);
                 RestoreGuard::remove($job);
+                // The restore replaced the database, so schedule the safety-copy clean-up in the new one.
+                RestoreRollback::scheduleCleanup();
 
                 $canRollback = RestoreRollback::info() !== null;
                 RestoreLog::add($job, RestoreLog::INFO, 'Restore finished successfully.', array('canRollback' => $canRollback));

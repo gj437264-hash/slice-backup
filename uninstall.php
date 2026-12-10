@@ -12,6 +12,9 @@ if (!defined('WP_UNINSTALL_PLUGIN')) {
     exit;
 }
 
+// The safety copy of the last restore must be read before its option is deleted below.
+$slice_backup_rollback = get_site_option('slice_backup_rollback');
+
 $slice_backup_options = array(
     'slice_backup_settings',
     'slice_backup_last_report',
@@ -29,6 +32,7 @@ delete_site_transient('slice_backup_web_probe');
 delete_site_transient('slice_backup_dropbox_access');
 wp_clear_scheduled_hook('slice_backup_scheduled_backup');
 wp_unschedule_hook('slice_backup_job_tick');
+wp_unschedule_hook('slice_backup_cleanup_safety_copy');
 
 // Site-to-site transfer's replay-protection markers (short-lived; this just sweeps any left).
 // Bulk delete by a wildcarded option_name: no wp_cache_* equivalent applies, and the option
@@ -40,6 +44,28 @@ $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, Word
         $wpdb->esc_like('slice_backup_peer_n_') . '%'
     )
 );
+
+// What a restore leaves inside wp-content/plugins and wp-content/themes: the hidden safety-copy,
+// staging and scratch folders (old, possibly vulnerable code), and the safety copy's database tables.
+require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-base.php';
+require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-direct.php';
+$slice_backup_cleaner = new WP_Filesystem_Direct(null);
+foreach (array(WP_PLUGIN_DIR, get_theme_root()) as $slice_backup_root) {
+    $slice_backup_root = wp_normalize_path(untrailingslashit($slice_backup_root));
+    foreach ((array) $slice_backup_cleaner->dirlist($slice_backup_root, true, false) as $slice_backup_name => $slice_backup_entry) {
+        if ('d' === $slice_backup_entry['type'] && preg_match('/^\.slice-backup-(old|staging|trash)/', (string) $slice_backup_name)) {
+            $slice_backup_cleaner->rmdir($slice_backup_root . '/' . $slice_backup_name, true);
+        }
+    }
+}
+if (is_array($slice_backup_rollback)) {
+    foreach ((array) ($slice_backup_rollback['tables'] ?? array()) as $slice_backup_table) {
+        $slice_backup_old = is_array($slice_backup_table) ? ($slice_backup_table['old'] ?? '') : '';
+        if (is_string($slice_backup_old) && preg_match('/^slbko[a-z0-9]{3}_[A-Za-z0-9_]+$/', $slice_backup_old)) {
+            $wpdb->query($wpdb->prepare('DROP TABLE IF EXISTS %i', $slice_backup_old)); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
+        }
+    }
+}
 
 // The temporary restore guard (normally removed when a restore ends).
 $slice_backup_mu = wp_normalize_path(untrailingslashit(WPMU_PLUGIN_DIR));
