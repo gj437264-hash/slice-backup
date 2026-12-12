@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
 }
 
 return array(
-    'overview'      => array(
+    'overview'     => array(
         'title'      => __('Overview', 'slice-backup'),
         'paragraphs' => array(
             __('Slice Backup saves this site\'s database and files as one backup file, puts a backup back onto a site, and moves sites between servers.', 'slice-backup'),
@@ -21,7 +21,7 @@ return array(
             __('Backups and restores run on the server in small steps that continue automatically, so you can leave the page while they run.', 'slice-backup'),
         ),
     ),
-    'backing-up'    => array(
+    'backing-up'   => array(
         'title'      => __('Backing up', 'slice-backup'),
         'paragraphs' => array(
             __('Choose a backup type or pick exactly which parts to include. Full site is the usual choice for moving a site; Database only is a quick safety copy of your content and settings.', 'slice-backup'),
@@ -30,7 +30,7 @@ return array(
             __('After each new manual backup, older manual backups beyond the number set under Settings > General are deleted. Scheduled backups follow the schedule\'s own rules, and backups uploaded from other sites are never deleted automatically.', 'slice-backup'),
         ),
     ),
-    'restoring'     => array(
+    'restoring'    => array(
         'title'      => __('Restoring and undo', 'slice-backup'),
         'paragraphs' => array(
             __('Choose a backup: upload a file, use one saved on this server, download one from cloud storage or a share link, or copy another site with a transfer key. Then check the addresses, choose the parts to restore and confirm.', 'slice-backup'),
@@ -40,7 +40,7 @@ return array(
             __('Restored plugins and themes that cannot run on this server\'s PHP version are listed in the restore report. They are deactivated or switched only if you tick that option before restoring; it is off by default.', 'slice-backup'),
         ),
     ),
-    'moving'        => array(
+    'moving'       => array(
         'title'      => __('Moving a site', 'slice-backup'),
         'paragraphs' => array(
             __('With a file: back up this site and download the backup. On the new server, install WordPress and Slice Backup, then upload the file under Restore.', 'slice-backup'),
@@ -49,7 +49,7 @@ return array(
             __('Links in the database are changed from the old address to the new one during the restore. Anyone who has a transfer key can overwrite or copy the site that created it, so choose a short validity and revoke the key when you are done.', 'slice-backup'),
         ),
     ),
-    'schedules'     => array(
+    'schedules'    => array(
         'title'      => __('Schedules and storage', 'slice-backup'),
         'paragraphs' => array(
             __('Scheduled backups run through WP-Cron, which runs when people visit the site. On low-traffic sites, add a server cron job that calls wp-cron.php every 5 minutes.', 'slice-backup'),
@@ -58,7 +58,7 @@ return array(
             __('Emails follow the Email me setting. A webhook, if you set one, is called after every scheduled backup.', 'slice-backup'),
         ),
     ),
-    'troubleshoot'  => array(
+    'troubleshoot' => array(
         'title'      => __('Troubleshooting', 'slice-backup'),
         'paragraphs' => array(
             __('Start with the System tab: anything that needs fixing is listed first, with what to do. Copy report gives you text you can send to your host.', 'slice-backup'),
