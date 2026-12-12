@@ -245,8 +245,20 @@
 				resolve(dialog.returnValue === 'confirm');
 			});
 			dialog.showModal();
-			confirmBtn.focus();
+			// For destructive actions start on Cancel, so pressing Enter right away is safe.
+			var cancelBtn = dialog.querySelector('button[value="cancel"]');
+			(options.danger && cancelBtn ? cancelBtn : confirmBtn).focus();
 		});
+	}
+
+	/**
+	 * Says a short status message to screen readers (visually hidden live region).
+	 */
+	function announce(message) {
+		var region = $('#slicebk-sr-status');
+		if (region) {
+			region.textContent = message;
+		}
 	}
 
 	/* ------------------------------------------------------------------ */
@@ -339,6 +351,7 @@
 		token: '',
 		handlers: {},
 		timer: null,
+		announced: '',
 
 		/**
 		 * Starts a job on the server and follows it until it ends.
@@ -409,6 +422,15 @@
 			var bar = $('#slicebk-job-bar');
 			bar.setAttribute('aria-valuenow', String(Math.floor(percent)));
 			bar.firstElementChild.style.width = percent + '%';
+
+			// Screen readers hear only milestones (a new step or each quarter), not every
+			// update; the visible card keeps updating as before. The end result is
+			// announced by the toast.
+			var milestone = (job.type || '') + '|' + (p.label || '') + '|' + Math.floor(percent / 25);
+			if (milestone !== Jobs.announced) {
+				Jobs.announced = milestone;
+				announce(sprintf(__('%1$s: %2$s, %3$d%% done.', D), jobTitles[job.type] || '', p.label || '', Math.floor(percent)));
+			}
 		},
 
 		startClock: function (created) {
@@ -425,6 +447,7 @@
 			var handlers = Jobs.handlers;
 			Jobs.current = null;
 			Jobs.token = '';
+			Jobs.announced = '';
 			state.busy = false;
 			$('#slicebk-job').hidden = true;
 			setStartButtons();
@@ -1261,12 +1284,14 @@
 		progress.hidden = false;
 		dropzone.classList.add('is-disabled');
 		resetRestore();
+		announce(sprintf(__('Uploading %s.', D), file.name));
 
 		function report() {
 			var pct = file.size ? Math.min(100, Math.floor((offset / file.size) * 100)) : 0;
 			var seconds = (Date.now() - startedAt) / 1000;
 			var speed = seconds > 0 ? offset / seconds : 0;
 			bar.style.width = pct + '%';
+			bar.parentNode.setAttribute('aria-valuenow', String(pct));
 			text.textContent = sprintf(__('Uploading %1$s — %2$d%% (%3$s of %4$s, %5$s/s)', D), file.name, pct, formatBytes(offset), formatBytes(file.size), formatBytes(speed));
 		}
 
@@ -1305,6 +1330,7 @@
 				if (retries < 5 && (!error.status || error.status >= 500)) {
 					retries++;
 					text.textContent = sprintf(__('Connection problem, retrying (%d of 5)…', D), retries);
+					announce(text.textContent);
 					return delay(1500 * retries).then(next);
 				}
 				throw error;

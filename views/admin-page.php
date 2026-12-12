@@ -51,6 +51,7 @@ $slice_backup_status_labels = array(
     'warn' => __('Check', 'slice-backup'),
     'fail' => __('Problem', 'slice-backup'),
     'info' => __('Info', 'slice-backup'),
+    'pending' => __('Testing', 'slice-backup'),
 );
 $slice_backup_problems = array_filter(
     $view['checks'],
@@ -126,7 +127,8 @@ $slice_backup_problems = array_filter(
     </nav>
 
     <!-- JOB PROGRESS (shared by backup, restore, upload and download) -->
-    <div class="slicebk-card slicebk-job" id="slicebk-job" hidden aria-live="polite">
+    <div class="screen-reader-text" id="slicebk-sr-status" role="status" aria-live="polite"></div>
+    <div class="slicebk-card slicebk-job" id="slicebk-job" hidden>
         <div class="slicebk-job__head">
             <span class="spinner is-active" aria-hidden="true"></span>
             <div class="slicebk-job__titles">
@@ -135,7 +137,7 @@ $slice_backup_problems = array_filter(
             </div>
             <span class="slicebk-job__percent" id="slicebk-job-percent">0%</span>
         </div>
-        <div class="slicebk-progress__bar" role="progressbar" aria-labelledby="slicebk-job-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="slicebk-job-bar"><span style="width:0%"></span></div>
+        <div class="slicebk-progress__bar" role="progressbar" aria-labelledby="slicebk-job-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="slicebk-job-bar"><span></span></div>
         <div class="slicebk-job__foot">
             <span class="slicebk-muted" id="slicebk-job-detail"></span>
             <span class="slicebk-muted"><span id="slicebk-job-elapsed">0:00</span> · <?php esc_html_e('Runs in the background; you can leave this page.', 'slice-backup'); ?></span>
@@ -151,10 +153,13 @@ $slice_backup_problems = array_filter(
                 <?php if ($view['isMultisite']) : ?>
                     <div class="slicebk-card">
                         <h2 class="slicebk-card__title"><?php esc_html_e('Which part of the network?', 'slice-backup'); ?></h2>
-                        <div class="slicebk-segmented" role="radiogroup">
-                            <label><input type="radio" name="multisite_mode" value="entire_network" checked> <span><?php esc_html_e('Entire network', 'slice-backup'); ?></span></label>
-                            <label><input type="radio" name="multisite_mode" value="subsite"> <span><?php esc_html_e('One site', 'slice-backup'); ?></span></label>
-                        </div>
+                        <fieldset class="slicebk-fieldset">
+                            <legend class="screen-reader-text"><?php esc_html_e('Which part of the network?', 'slice-backup'); ?></legend>
+                            <div class="slicebk-segmented">
+                                <label><input type="radio" name="multisite_mode" value="entire_network" checked> <span><?php esc_html_e('Entire network', 'slice-backup'); ?></span></label>
+                                <label><input type="radio" name="multisite_mode" value="subsite"> <span><?php esc_html_e('One site', 'slice-backup'); ?></span></label>
+                            </div>
+                        </fieldset>
                         <div id="slicebk-subsite-options" class="slicebk-stack" hidden>
                             <label class="slicebk-field">
                                 <span class="slicebk-field__label"><?php esc_html_e('Site', 'slice-backup'); ?></span>
@@ -177,7 +182,9 @@ $slice_backup_problems = array_filter(
 
                 <div class="slicebk-card">
                     <h2 class="slicebk-card__title"><span class="slicebk-step">1</span><?php esc_html_e('What do you want to back up?', 'slice-backup'); ?></h2>
-                    <div class="slicebk-presets" role="radiogroup" aria-label="<?php esc_attr_e('Backup type', 'slice-backup'); ?>">
+                    <fieldset class="slicebk-fieldset">
+                    <legend class="screen-reader-text"><?php esc_html_e('Backup type', 'slice-backup'); ?></legend>
+                    <div class="slicebk-presets">
                         <?php foreach ($slice_backup_presets as $slice_backup_key => $slice_backup_preset) : ?>
                             <label class="slicebk-preset">
                                 <input type="radio" name="export_type" value="<?php echo esc_attr($slice_backup_key); ?>" <?php checked($slice_backup_key, 'full'); ?>>
@@ -189,9 +196,12 @@ $slice_backup_problems = array_filter(
                             </label>
                         <?php endforeach; ?>
                     </div>
+                    </fieldset>
 
                     <details class="slicebk-details" id="slicebk-export-contents">
                         <summary><?php esc_html_e('Choose exactly what is included', 'slice-backup'); ?> <span class="slicebk-muted" id="slicebk-contents-count"></span></summary>
+                        <fieldset class="slicebk-fieldset">
+                        <legend class="screen-reader-text"><?php esc_html_e('Parts to include', 'slice-backup'); ?></legend>
                         <div class="slicebk-components">
                             <?php foreach ($slice_backup_components as $slice_backup_key => $slice_backup_component) : ?>
                                 <label class="slicebk-component">
@@ -201,10 +211,12 @@ $slice_backup_problems = array_filter(
                                         <strong><?php echo esc_html($slice_backup_component['label']); ?></strong>
                                         <small><?php echo esc_html($slice_backup_component['description']); ?></small>
                                     </span>
-                                    <span class="slicebk-component__size" data-size-for="<?php echo esc_attr($slice_backup_key); ?>" aria-label="<?php esc_attr_e('Estimated size', 'slice-backup'); ?>">…</span>
+                                    <span class="screen-reader-text"><?php esc_html_e('Estimated size:', 'slice-backup'); ?></span>
+                                    <span class="slicebk-component__size" data-size-for="<?php echo esc_attr($slice_backup_key); ?>">…</span>
                                 </label>
                             <?php endforeach; ?>
                         </div>
+                        </fieldset>
                     </details>
 
                     <details class="slicebk-details">
@@ -292,10 +304,10 @@ $slice_backup_problems = array_filter(
             </div>
 
             <aside class="slicebk-layout__side">
-                <div class="slicebk-card slicebk-summary" aria-live="polite">
+                <div class="slicebk-card slicebk-summary">
                     <h2 class="slicebk-card__title"><span class="slicebk-step">3</span><?php esc_html_e('Review and start', 'slice-backup'); ?></h2>
                     <ul class="slicebk-summary__list" id="slicebk-export-summary"></ul>
-                    <p class="slicebk-summary__size">
+                    <p class="slicebk-summary__size" aria-live="polite">
                         <span><?php esc_html_e('Estimated size (before compression)', 'slice-backup'); ?></span>
                         <strong id="slicebk-export-estimate">…</strong>
                     </p>
@@ -342,7 +354,7 @@ $slice_backup_problems = array_filter(
 
                 <div class="slicebk-card">
                     <h2 class="slicebk-card__title"><span class="slicebk-step">1</span><?php esc_html_e('Choose a backup', 'slice-backup'); ?></h2>
-                    <div class="slicebk-segmented" role="tablist" aria-label="<?php esc_attr_e('Bundle source', 'slice-backup'); ?>">
+                    <div class="slicebk-segmented" role="group" aria-label="<?php esc_attr_e('Where the backup comes from', 'slice-backup'); ?>">
                         <button type="button" class="is-active" data-source="upload" aria-pressed="true"><?php esc_html_e('Upload a file', 'slice-backup'); ?></button>
                         <button type="button" data-source="saved" aria-pressed="false"><?php esc_html_e('Use a saved backup', 'slice-backup'); ?></button>
                         <button type="button" data-source="cloud" aria-pressed="false"><?php esc_html_e('From cloud storage', 'slice-backup'); ?></button>
@@ -394,9 +406,9 @@ $slice_backup_problems = array_filter(
                             <input type="file" id="slicebk-file" accept=".zip,.slicebk,application/zip" class="screen-reader-text">
                         </label>
                         <div class="slicebk-progress" id="slicebk-upload-progress" hidden>
-                            <div class="slicebk-progress__bar"><span id="slicebk-upload-bar" style="width:0%"></span></div>
+                            <div class="slicebk-progress__bar" role="progressbar" aria-label="<?php esc_attr_e('Upload progress', 'slice-backup'); ?>" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="slicebk-upload-bar"></span></div>
                             <div class="slicebk-progress__row">
-                                <p class="slicebk-progress__text" id="slicebk-upload-text" aria-live="polite"></p>
+                                <p class="slicebk-progress__text" id="slicebk-upload-text"></p>
                                 <button type="button" class="button-link slicebk-link-danger" id="slicebk-upload-cancel"><?php esc_html_e('Cancel', 'slice-backup'); ?></button>
                             </div>
                         </div>
@@ -481,6 +493,8 @@ $slice_backup_problems = array_filter(
 
                     <div class="slicebk-card">
                         <h2 class="slicebk-card__title"><span class="slicebk-step">3</span><?php esc_html_e('What to restore', 'slice-backup'); ?></h2>
+                        <fieldset class="slicebk-fieldset">
+                        <legend class="screen-reader-text"><?php esc_html_e('Parts to restore', 'slice-backup'); ?></legend>
                         <div class="slicebk-components slicebk-components--compact">
                             <?php foreach ($slice_backup_components as $slice_backup_key => $slice_backup_component) : ?>
                                 <label class="slicebk-component">
@@ -493,6 +507,7 @@ $slice_backup_problems = array_filter(
                                 </label>
                             <?php endforeach; ?>
                         </div>
+                        </fieldset>
                         <label class="slicebk-check slicebk-check--boxed">
                             <input type="checkbox" name="isolate_conflicts" value="1">
                             <span>
@@ -699,10 +714,13 @@ $slice_backup_problems = array_filter(
                             <input type="text" name="sftp_user" value="<?php echo esc_attr($slice_backup_cloud['sftp_user']); ?>" autocomplete="off" spellcheck="false">
                         </label>
                     </div>
-                    <div class="slicebk-segmented" role="radiogroup" aria-label="<?php esc_attr_e('Sign in with', 'slice-backup'); ?>">
-                        <label><input type="radio" name="sftp_auth" value="password" <?php checked($slice_backup_cloud['sftp_auth'], 'password'); ?>> <span><?php esc_html_e('Password', 'slice-backup'); ?></span></label>
-                        <label><input type="radio" name="sftp_auth" value="key" <?php checked($slice_backup_cloud['sftp_auth'], 'key'); ?>> <span><?php esc_html_e('Private key', 'slice-backup'); ?></span></label>
-                    </div>
+                    <fieldset class="slicebk-fieldset">
+                        <legend class="slicebk-field__label"><?php esc_html_e('Sign in with', 'slice-backup'); ?></legend>
+                        <div class="slicebk-segmented">
+                            <label><input type="radio" name="sftp_auth" value="password" <?php checked($slice_backup_cloud['sftp_auth'], 'password'); ?>> <span><?php esc_html_e('Password', 'slice-backup'); ?></span></label>
+                            <label><input type="radio" name="sftp_auth" value="key" <?php checked($slice_backup_cloud['sftp_auth'], 'key'); ?>> <span><?php esc_html_e('Private key', 'slice-backup'); ?></span></label>
+                        </div>
+                    </fieldset>
                     <label class="slicebk-field" data-sftp-auth="password">
                         <span class="slicebk-field__label"><?php esc_html_e('Password', 'slice-backup'); ?></span>
                         <input type="password" name="sftp_password" autocomplete="new-password" aria-describedby="slicebk-sftp-password-help" placeholder="<?php echo esc_attr(!empty($slice_backup_cloud['has_sftp_password']) ? __('Saved — leave empty to keep', 'slice-backup') : ''); ?>">
