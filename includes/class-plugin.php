@@ -123,6 +123,41 @@ final class Plugin {
         } else {
             self::$hookSuffix = (string) add_management_page($title, __('Slice Backup', 'slice-backup'), self::capability(), self::PAGE_SLUG, array(__CLASS__, 'renderPage'));
         }
+
+        if (self::$hookSuffix !== '') {
+            add_action('load-' . self::$hookSuffix, array(__CLASS__, 'addHelpTabs'));
+        }
+    }
+
+    /**
+     * Adds the contextual Help tabs to this plugin's screen (WordPress's built-in Help panel).
+     * Static text only: no requests and nothing stored.
+     */
+    public static function addHelpTabs(): void {
+        $screen = get_current_screen();
+        if ($screen === null) {
+            return;
+        }
+
+        $tabs = require SLICE_BACKUP_PATH . 'views/help-tabs.php';
+        foreach ((array) $tabs as $id => $tab) {
+            $content = '';
+            foreach ((array) $tab['paragraphs'] as $paragraph) {
+                $content .= '<p>' . esc_html((string) $paragraph) . '</p>';
+            }
+            $screen->add_help_tab(
+                array(
+                    'id'      => 'slicebk-help-' . sanitize_key((string) $id),
+                    'title'   => esc_html((string) $tab['title']),
+                    'content' => $content,
+                )
+            );
+        }
+
+        $screen->set_help_sidebar(
+            '<p><strong>' . esc_html__('Need more help?', 'slice-backup') . '</strong></p>' .
+            '<p>' . esc_html__('Use Copy report on the System tab and include it when you ask your host or the plugin\'s support forum for help.', 'slice-backup') . '</p>'
+        );
     }
 
     /**

@@ -114,6 +114,7 @@ $slice_backup_problems = array_filter(
                 <button type="button" class="button" data-go-tab="settings" data-go-section="slicebk-set-peer"><?php esc_html_e('Site-to-site transfer settings', 'slice-backup'); ?></button>
             </li>
         </ul>
+        <p class="slicebk-muted slicebk-small"><?php esc_html_e('More detail, including troubleshooting, is under the Help button at the top right of this screen.', 'slice-backup'); ?></p>
     </details>
 
     <nav class="slicebk-tabs" role="tablist" aria-label="<?php esc_attr_e('Slice Backup sections', 'slice-backup'); ?>">
