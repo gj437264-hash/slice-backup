@@ -312,6 +312,12 @@
 		if (go) {
 			event.preventDefault();
 			activateTab(go.getAttribute('data-go-tab'), true);
+			// Optionally jump to one section of that tab, as the Settings section nav does.
+			var section = go.getAttribute('data-go-section');
+			var target = section ? document.getElementById(section) : null;
+			if (target) {
+				target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+			}
 		}
 	});
 

@@ -86,6 +86,36 @@ $slice_backup_problems = array_filter(
         </div>
     <?php endif; ?>
 
+    <details class="slicebk-details slicebk-card slicebk-start" id="slicebk-getting-started">
+        <summary><?php esc_html_e('Getting started: what Slice Backup does', 'slice-backup'); ?></summary>
+        <ul class="slicebk-start__grid">
+            <li class="slicebk-start__item">
+                <span class="slicebk-start__icon dashicons dashicons-backup" aria-hidden="true"></span>
+                <h2 class="slicebk-start__title"><?php esc_html_e('Back up', 'slice-backup'); ?></h2>
+                <p><?php esc_html_e('Create one file with your database and files. You can encrypt it, copy it to your own cloud storage, or schedule backups under Settings.', 'slice-backup'); ?></p>
+                <button type="button" class="button" data-go-tab="export"><?php esc_html_e('Create a backup', 'slice-backup'); ?></button>
+            </li>
+            <li class="slicebk-start__item">
+                <span class="slicebk-start__icon dashicons dashicons-portfolio" aria-hidden="true"></span>
+                <h2 class="slicebk-start__title"><?php esc_html_e('Saved backups', 'slice-backup'); ?></h2>
+                <p><?php esc_html_e('Download, restore, copy to cloud storage or delete the backups kept on this server and in your cloud storage.', 'slice-backup'); ?></p>
+                <button type="button" class="button" data-go-tab="backups"><?php esc_html_e('See saved backups', 'slice-backup'); ?></button>
+            </li>
+            <li class="slicebk-start__item">
+                <span class="slicebk-start__icon dashicons dashicons-update" aria-hidden="true"></span>
+                <h2 class="slicebk-start__title"><?php esc_html_e('Restore', 'slice-backup'); ?></h2>
+                <p><?php esc_html_e('Put a backup back onto this site. The database, plugins and themes it replaces are kept for 7 days, so the restore can be undone.', 'slice-backup'); ?></p>
+                <button type="button" class="button" data-go-tab="import"><?php esc_html_e('Restore a backup', 'slice-backup'); ?></button>
+            </li>
+            <li class="slicebk-start__item">
+                <span class="slicebk-start__icon dashicons dashicons-randomize" aria-hidden="true"></span>
+                <h2 class="slicebk-start__title"><?php esc_html_e('Move a site', 'slice-backup'); ?></h2>
+                <p><?php esc_html_e('Download a backup here and restore it on the new site (install WordPress and Slice Backup there first). Or skip the download: send the backup straight to the other site from Back up, or fetch it from the new site under Restore > From another site. Direct transfers need a transfer key.', 'slice-backup'); ?></p>
+                <button type="button" class="button" data-go-tab="settings" data-go-section="slicebk-set-peer"><?php esc_html_e('Create a transfer key', 'slice-backup'); ?></button>
+            </li>
+        </ul>
+    </details>
+
     <nav class="slicebk-tabs" role="tablist" aria-label="<?php esc_attr_e('Slice Backup sections', 'slice-backup'); ?>">
         <?php foreach ($slice_backup_tabs as $slice_backup_id => $slice_backup_tab) : ?>
             <button type="button" class="slicebk-tab" role="tab" id="slicebk-tab-<?php echo esc_attr($slice_backup_id); ?>" aria-controls="slicebk-panel-<?php echo esc_attr($slice_backup_id); ?>" aria-selected="false" tabindex="-1" data-tab="<?php echo esc_attr($slice_backup_id); ?>">
