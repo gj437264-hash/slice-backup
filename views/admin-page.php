@@ -78,12 +78,11 @@ $slice_backup_problems = array_filter(
     <hr class="wp-header-end">
 
     <?php if (!empty($slice_backup_problems)) : ?>
-        <div class="slicebk-callout slicebk-callout--error" role="alert">
-            <span class="dashicons dashicons-warning" aria-hidden="true"></span>
-            <div>
+        <div class="notice notice-error inline">
+            <p>
                 <strong><?php esc_html_e('This server needs attention before backups will work.', 'slice-backup'); ?></strong>
-                <p><a href="#system" data-go-tab="system"><?php esc_html_e('Open the System tab for details.', 'slice-backup'); ?></a></p>
-            </div>
+                <a href="#system" data-go-tab="system"><?php esc_html_e('Open the System tab for details.', 'slice-backup'); ?></a>
+            </p>
         </div>
     <?php endif; ?>
 
@@ -970,7 +969,7 @@ $slice_backup_problems = array_filter(
         <form class="slicebk-card slicebk-settings" id="slicebk-set-encryption" data-section="encryption" novalidate>
             <h2 class="slicebk-card__title"><span class="dashicons dashicons-lock" aria-hidden="true"></span><?php esc_html_e('Encryption', 'slice-backup'); ?></h2>
             <?php if (!$view['cryptoReady']) : ?>
-                <div class="slicebk-callout slicebk-callout--error"><span class="dashicons dashicons-warning" aria-hidden="true"></span><p><?php esc_html_e('This server lacks the PHP OpenSSL extension, so encryption is unavailable.', 'slice-backup'); ?></p></div>
+                <div class="notice notice-error inline"><p><?php esc_html_e('This server lacks the PHP OpenSSL extension, so encryption is unavailable.', 'slice-backup'); ?></p></div>
             <?php endif; ?>
             <p class="slicebk-muted"><?php esc_html_e('Encrypted backups can only be opened with your passphrase, and any change to an encrypted backup is detected when restoring. A saved passphrase is used for scheduled backups and as the default for manual ones.', 'slice-backup'); ?></p>
             <details class="slicebk-details slicebk-details--minor">

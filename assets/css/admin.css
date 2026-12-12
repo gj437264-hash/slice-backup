@@ -25,8 +25,30 @@
 	color: var(--slicebk-text);
 }
 
+/* Tints derived from the admin colour scheme's accent where the browser supports color-mix();
+   otherwise the default blue tints above are used. */
+@supports (background: color-mix(in srgb, red 50%, blue)) {
+	.slicebk {
+		--slicebk-accent-soft: color-mix(in srgb, var(--slicebk-accent) 8%, #fff);
+		--slicebk-info-soft: color-mix(in srgb, var(--slicebk-accent) 6%, #fff);
+	}
+}
+
 .slicebk [hidden] {
 	display: none !important;
+}
+
+/* WordPress notices used inside the plugin screen. */
+.slicebk .notice.inline {
+	margin: 12px 0;
+}
+
+.slicebk .notice.inline p {
+	margin: 0.5em 0;
+}
+
+.slicebk .notice.inline strong + p {
+	margin-top: 0;
 }
 
 .slicebk *,
@@ -947,7 +969,7 @@
 	gap: 10px;
 	margin: 12px 0;
 	padding: 12px 14px;
-	border-left: 4px solid var(--slicebk-accent);
+	border-inline-start: 4px solid var(--slicebk-accent);
 	border-radius: 6px;
 	background: var(--slicebk-info-soft);
 }
@@ -1046,7 +1068,7 @@
 
 .slicebk-badge--ok { background: var(--slicebk-ok-soft); color: #007017; }
 .slicebk-badge--warn { background: var(--slicebk-warn-soft); color: var(--slicebk-warn); }
-.slicebk-badge--fail { background: var(--slicebk-fail-soft); color: var(--slicebk-fail); }
+.slicebk-badge--fail { background: var(--slicebk-fail-soft); color: #b32d2e; }
 .slicebk-badge--info,
 .slicebk-badge--pending { background: var(--slicebk-subtle); color: var(--slicebk-muted); }
 
@@ -1174,7 +1196,7 @@
 	color: var(--slicebk-muted);
 	font-size: 12px;
 	font-weight: 600;
-	text-align: left;
+	text-align: start;
 	text-transform: uppercase;
 	letter-spacing: 0.03em;
 }
@@ -1190,13 +1212,13 @@
 }
 
 .slicebk-table .slicebk-num {
-	text-align: right;
+	text-align: end;
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 }
 
 .slicebk-actions-col {
-	text-align: right;
+	text-align: end;
 	white-space: nowrap;
 }
 
@@ -1204,7 +1226,7 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 3px;
-	margin-left: 4px;
+	margin-inline-start: 4px;
 }
 
 .slicebk-filename {
@@ -1488,7 +1510,7 @@
 /* Small pieces ---------------------------------------------------------- */
 
 .slicebk-indent {
-	margin-left: 28px;
+	margin-inline-start: 28px;
 }
 
 .slicebk-check strong .dashicons {
@@ -1498,8 +1520,14 @@
 	vertical-align: text-bottom;
 }
 
+/* Dark text with an accent outline, so the chip stays readable in every admin colour scheme. */
 .slicebk-chip--accent {
 	background: var(--slicebk-accent-soft);
+	box-shadow: inset 0 0 0 1px var(--slicebk-accent);
+	color: var(--slicebk-text);
+}
+
+.slicebk-chip--accent .dashicons {
 	color: var(--slicebk-accent);
 }
 
@@ -1580,7 +1608,7 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
-	margin-left: 8px;
+	margin-inline-start: 8px;
 	color: var(--slicebk-text);
 }
 
@@ -1612,8 +1640,9 @@
 	display: flex;
 	align-items: flex-start;
 	gap: 10px;
-	padding: 12px 12px 12px 14px;
-	border-left: 4px solid var(--slicebk-ok);
+	padding: 12px;
+	padding-inline-start: 14px;
+	border-inline-start: 4px solid var(--slicebk-ok);
 	border-radius: 8px;
 	background: var(--slicebk-surface);
 	box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
@@ -1689,6 +1718,26 @@
 	gap: 8px;
 }
 
+/* Right-to-left languages ------------------------------------------------ */
+/* Spacing and borders use logical properties; only positions and arrows need overrides. */
+
+.rtl .slicebk-toasts {
+	right: auto;
+	left: 20px;
+}
+
+.rtl .slicebk-url-row__arrow {
+	transform: scaleX(-1);
+}
+
+.rtl .slicebk-details > summary::before {
+	content: "\f341";
+}
+
+.rtl .slicebk-details[open] > summary::before {
+	transform: rotate(-90deg);
+}
+
 /* Responsive ------------------------------------------------------------ */
 
 @media (max-width: 1100px) {
@@ -1740,7 +1789,8 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 
-	.slicebk-url-row__arrow {
+	.slicebk-url-row__arrow,
+	.rtl .slicebk-url-row__arrow {
 		transform: rotate(90deg);
 		margin: 0 auto;
 	}
