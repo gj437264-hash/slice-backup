@@ -468,7 +468,7 @@
 		cancelBtn.addEventListener('click', function () {
 			confirmDialog({
 				title: __('Cancel this job?', D),
-				message: __('Partial files are removed. A restore that is already writing to the database cannot be undone.', D),
+				message: __('Cancelling a backup removes its unfinished files. Cancelling a restore before the switch-over leaves this site as it was. After the switch-over, the restored site stays live and you can still undo it. Media and other files copied straight into place stay as they are.', D),
 				confirmLabel: __('Cancel job', D),
 				danger: true
 			}).then(function (ok) {
@@ -954,7 +954,7 @@
 	function deleteBundle(filename, fromCloud) {
 		confirmDialog({
 			title: fromCloud ? __('Delete from cloud storage?', D) : __('Delete backup?', D),
-			message: sprintf(fromCloud ? __('“%s” will be permanently deleted from your cloud storage.', D) : __('“%s” will be permanently deleted from this server.', D), filename),
+			message: sprintf(fromCloud ? __('“%s” will be permanently deleted from your cloud storage. A copy on this server, if there is one, is not affected.', D) : __('“%s” will be permanently deleted from this server. A copy in cloud storage, if there is one, is not affected.', D), filename),
 			confirmLabel: __('Delete', D),
 			danger: true
 		}).then(function (ok) {
@@ -1374,9 +1374,22 @@
 				return;
 			}
 
+			// Database tables and plugin/theme folders are swapped in and kept as a safety copy
+			// (Undo this restore); every other part is copied straight into place.
+			var undoable = ['db', 'plugins', 'themes'];
+			var canUndo = chosen.filter(function (k) { return undoable.indexOf(k) !== -1; }).map(componentLabel);
+			var inPlace = chosen.filter(function (k) { return undoable.indexOf(k) === -1; }).map(componentLabel);
+			var message = [sprintf(__('This replaces the following on %1$s: %2$s.', D), cfg.siteUrl, chosen.map(componentLabel).join(', '))];
+			if (canUndo.length) {
+				message.push(sprintf(__('These parts can be undone for 7 days with “Undo this restore”: %s.', D), canUndo.join(', ')));
+			}
+			if (inPlace.length) {
+				message.push(sprintf(__('These parts are copied straight into place and cannot be undone: %s.', D), inPlace.join(', ')));
+			}
+
 			confirmDialog({
-				title: __('Restore this bundle?', D),
-				message: sprintf(__('This overwrites the following on %1$s: %2$s. It cannot be undone.', D), cfg.siteUrl, chosen.map(function (k) { return componentLabel(k); }).join(', ')),
+				title: __('Restore this backup?', D),
+				message: message.join(' '),
 				confirmLabel: __('Restore now', D),
 				danger: true
 			}).then(function (ok) {
@@ -1468,7 +1481,7 @@
 		rollbackUndoBtn.addEventListener('click', function () {
 			confirmDialog({
 				title: __('Undo this restore?', D),
-				message: __('The database, plugins and themes are put back exactly as they were before the restore. This cannot be undone a second time.', D),
+				message: __('The database, plugins and themes are put back exactly as they were before the restore. Anything changed in the database since the restore (new posts, users, settings) is lost. Media and other files are not changed. This cannot be undone a second time.', D),
 				confirmLabel: __('Undo restore', D),
 				danger: true
 			}).then(function (ok) {

@@ -15,7 +15,7 @@ $slice_backup_components = $view['components'];
 $slice_backup_presets    = array(
     'full'         => array(
         'title' => __('Full site', 'slice-backup'),
-        'desc'  => __('Database, media, plugins, themes and config. Best for moving a site.', 'slice-backup'),
+        'desc'  => __('Database, media, plugins, themes, must-use plugins, translations and server config files. Best for moving a site.', 'slice-backup'),
         'icon'  => 'dashicons-admin-site-alt3',
     ),
     'turnkey_full' => array(
@@ -461,7 +461,7 @@ $slice_backup_problems = array_filter(
                     <div class="slicebk-card slicebk-card--danger">
                         <h2 class="slicebk-card__title"><span class="slicebk-step">4</span><?php esc_html_e('Restore', 'slice-backup'); ?></h2>
                         <ul class="slicebk-list">
-                            <li><?php esc_html_e('The database and plugin/theme folders can be undone afterwards with "Undo this restore". Uploads, WordPress core, languages and loose root files are copied in place and cannot be undone, so back up this site first if you may need them.', 'slice-backup'); ?></li>
+                            <li><?php esc_html_e('The database, plugins and themes can be undone for 7 days with "Undo this restore". Media, must-use plugins, translations, WordPress core and server config files are copied straight into place and cannot be undone, so back up this site first if you may need them.', 'slice-backup'); ?></li>
                             <li><?php esc_html_e('Restoring the database replaces all users. Afterwards, log in with an account from the bundle.', 'slice-backup'); ?></li>
                         </ul>
                         <label class="slicebk-check">
@@ -490,6 +490,7 @@ $slice_backup_problems = array_filter(
                                 ?>
                             <?php endif; ?>
                         </p>
+                        <p class="slicebk-muted slicebk-small"><?php esc_html_e('Safety copies are deleted automatically 7 days after the restore.', 'slice-backup'); ?></p>
                         <div class="slicebk-inline">
                             <button type="button" class="button button-primary" id="slicebk-rollback-undo"><?php esc_html_e('Undo this restore', 'slice-backup'); ?></button>
                             <button type="button" class="button" id="slicebk-rollback-discard"><?php esc_html_e('Delete safety copy', 'slice-backup'); ?></button>
@@ -572,7 +573,7 @@ $slice_backup_problems = array_filter(
         <!-- Cloud storage -->
         <form class="slicebk-card slicebk-settings" id="slicebk-set-cloud" data-section="cloud" novalidate>
             <h2 class="slicebk-card__title"><span class="dashicons dashicons-cloud" aria-hidden="true"></span><?php esc_html_e('Cloud storage', 'slice-backup'); ?></h2>
-            <p class="slicebk-muted"><?php esc_html_e('Use your own storage account. Backups go straight from this server to your bucket; nothing passes through us, and there is no extra charge.', 'slice-backup'); ?></p>
+            <p class="slicebk-muted"><?php esc_html_e('Use your own storage account. Backups go straight from this server to your storage; nothing passes through us, and there is no extra charge.', 'slice-backup'); ?></p>
 
             <label class="slicebk-field">
                 <span class="slicebk-field__label"><?php esc_html_e('Provider', 'slice-backup'); ?></span>
@@ -909,7 +910,7 @@ $slice_backup_problems = array_filter(
             <div class="slicebk-stack">
                 <label class="slicebk-check"><input type="checkbox" name="by_default" value="1" <?php checked(!empty($slice_backup_s['encryption']['by_default'])); ?>> <span><strong><?php esc_html_e('Encrypt manual backups by default', 'slice-backup'); ?></strong></span></label>
                 <?php if (!empty($slice_backup_s['encryption']['has_passphrase']) && empty($slice_backup_s['encryption']['from_constant'])) : ?>
-                    <label class="slicebk-check"><input type="checkbox" name="clear_passphrase" value="1"> <span><strong><?php esc_html_e('Remove the saved passphrase', 'slice-backup'); ?></strong></span></label>
+                    <label class="slicebk-check"><input type="checkbox" name="clear_passphrase" value="1"> <span><strong><?php esc_html_e('Remove the saved passphrase', 'slice-backup'); ?></strong><small><?php esc_html_e('Backups already encrypted with it still need it to restore; keep it somewhere safe.', 'slice-backup'); ?></small></span></label>
                 <?php endif; ?>
             </div>
             <div class="slicebk-form-actions">
