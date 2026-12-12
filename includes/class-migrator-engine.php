@@ -2042,6 +2042,17 @@ class MigratorEngine {
                 }
                 $src = $item['src'] . '/' . $name;
                 $dst = $item['dst'] . '/' . $name;
+                // WordPress core goes straight into the site root, so only WordPress's own folders
+                // and files are taken from the bundle; wp-config.php in particular never is.
+                if (!empty($item['top']) && $key === 'wp_core' && !self::isCoreEntry($name, is_dir($src))) {
+                    RestoreLog::add(
+                        $job,
+                        RestoreLog::WARNING,
+                        __('An entry in the bundle\'s WordPress core folder was left out, because it is not part of WordPress core.', 'slice-backup'),
+                        array('entry' => 'core/' . $name)
+                    );
+                    continue;
+                }
                 if (is_dir($src)) {
                     $state['queue'][] = array('src' => $src, 'dst' => $dst, 'key' => $key, 'top' => false, 'i' => 0);
                 } elseif (@copy($src, $dst)) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
@@ -2477,6 +2488,19 @@ class MigratorEngine {
     }
 
     /**
+     * Whether a top-level entry of a bundle's core/ folder is part of WordPress core and may
+     * be restored into the site root: the wp-admin and wp-includes folders, and WordPress's
+     * own PHP files in the root (index.php, xmlrpc.php, wp-*.php). wp-config.php, wp-content
+     * and anything else a bundle may carry are never written to the site root.
+     */
+    public static function isCoreEntry(string $name, bool $isDir): bool {
+        if ($isDir) {
+            return in_array($name, array('wp-admin', WPINC), true);
+        }
+        return $name !== 'wp-config.php' && preg_match('/^(index|xmlrpc|wp-[a-z-]+)\.php$/', $name) === 1;
+    }
+
+    /**
      * Restores allow-listed root files. wp-config.php is never overwritten.
      *
      * @param string[] $notes
@@ -2489,7 +2513,8 @@ class MigratorEngine {
             if (!is_string($file) || !is_file($sourceDir . '/' . $file)) {
                 continue;
             }
-            if ($file === 'wp-config.php') {
+            // Compared without case: on a case-insensitive file system "WP-CONFIG.PHP" is the same file.
+            if (strtolower($file) === 'wp-config.php') {
                 $notes[] = __('wp-config.php in the bundle was not applied, because it contains the source site\'s database settings. Edit this site\'s wp-config.php by hand if you need any of its settings.', 'slice-backup');
                 continue;
             }

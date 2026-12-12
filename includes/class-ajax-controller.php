@@ -3,8 +3,10 @@
  * admin-ajax endpoints used by the admin screen.
  *
  * Every handler checks the capability and a nonce before reading input, except the
- * job tick, which is authorized by the job's random token (so a restore can keep
- * running after the database, and with it the user's session, has been replaced).
+ * job tick and job cancel, which are authorized by the job's random 40-character token
+ * (so a restore can keep running, or be cancelled, after the database, and with it the
+ * user's session, has been replaced). Input is sanitized where it is read: post() for
+ * text, url() for URLs, secret() for passwords and keys (see there).
  *
  * @package SliceBackup
  */
@@ -69,10 +71,43 @@ final class AjaxController {
     }
 
     /**
-     * Reads a POST field. Call only after guard() (or a token check).
+     * POST fields that hold a password, passphrase, secret key or private key. They are read
+     * with secret() instead of post(): see there.
+     */
+    private const SECRET_FIELDS = array('passphrase', 'secret_key', 'sftp_password', 'sftp_key', 'sftp_key_pass');
+
+    /** POST fields that hold a URL; read with url(). */
+    private const URL_FIELDS = array('endpoint', 'webhook', 'url', 'old_url', 'new_url');
+
+    /**
+     * Reads a POST field as a sanitized single-line text value. Call only after guard()
+     * (or, for the job tick and cancel, before the job token is checked).
      */
     private static function post(string $key, string $default = ''): string {
-        return isset($_POST[$key]) && is_scalar($_POST[$key]) ? (string) wp_unslash($_POST[$key]) : $default; // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Nonce verified in guard() (or job token checked); values sanitized by callers.
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified in guard(), or the job token is checked by the caller.
+        return isset($_POST[$key]) && is_scalar($_POST[$key]) ? sanitize_text_field(wp_unslash((string) $_POST[$key])) : $default;
+    }
+
+    /**
+     * Reads a POST field holding a URL, sanitized with esc_url_raw(). Call only after guard().
+     */
+    private static function url(string $key): string {
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified in guard().
+        return isset($_POST[$key]) && is_scalar($_POST[$key]) ? esc_url_raw(wp_unslash((string) $_POST[$key])) : '';
+    }
+
+    /**
+     * Reads a password, passphrase, cloud secret key or SSH private key. Call only after guard().
+     *
+     * These are not passed through a text sanitizer on purpose: it would strip characters
+     * such as "<", "%41" or line breaks that are valid in a password or a key, and the value
+     * would then no longer match. Such a value is never output, stored in plain text or put
+     * into a query: it is only handed to the encryption / SFTP code and saved sealed
+     * (encrypted) with Crypto::seal().
+     */
+    private static function secret(string $key): string {
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Nonce verified in guard(); a secret must be kept byte for byte (see above).
+        return isset($_POST[$key]) && is_scalar($_POST[$key]) ? (string) wp_unslash($_POST[$key]) : '';
     }
 
     private static function flag(string $key, bool $default = false): bool {
@@ -114,7 +149,7 @@ final class AjaxController {
                         'exclude_revisions'          => self::flag('exclude_revisions'),
                         'exclude_transients'         => self::flag('exclude_transients'),
                         'encrypt'                    => self::flag('encrypt'),
-                        'passphrase'                 => self::post('passphrase'),
+                        'passphrase'                 => self::secret('passphrase'),
                         'upload'                     => self::flag('upload'),
                         'delete_local'               => self::flag('delete_local'),
                         'push_key'                   => self::flag('push') ? self::post('push_key') : '',
@@ -128,12 +163,12 @@ final class AjaxController {
 
                 case 'restore':
                     $options = array(
-                        'old_url'            => esc_url_raw(self::post('old_url')),
-                        'new_url'            => esc_url_raw(self::post('new_url')),
+                        'old_url'            => self::url('old_url'),
+                        'new_url'            => self::url('new_url'),
                         'old_network_domain' => sanitize_text_field(self::post('old_network_domain')),
                         'new_network_domain' => sanitize_text_field(self::post('new_network_domain')),
                         'isolate_conflicts'  => self::flag('isolate_conflicts', false),
-                        'passphrase'         => self::post('passphrase'),
+                        'passphrase'         => self::secret('passphrase'),
                     );
                     foreach (MigratorEngine::COMPONENTS as $key) {
                         $options['restore_' . $key] = self::flag('restore_' . $key);
@@ -154,7 +189,7 @@ final class AjaxController {
                     break;
 
                 case 'link_import':
-                    $job = MigratorEngine::startLinkImport(self::post('url'));
+                    $job = MigratorEngine::startLinkImport(self::url('url'));
                     break;
 
                 default:
@@ -172,10 +207,9 @@ final class AjaxController {
      * Advances the active job. Authorized by the job token (no nonce, works without a session).
      */
     public static function jobTick(): void {
-        // phpcs:disable WordPress.Security.NonceVerification.Missing -- Authorized by the job's secret token below.
-        $id    = isset($_POST['job']) ? sanitize_text_field(wp_unslash((string) $_POST['job'])) : '';
-        $token = isset($_POST['token']) ? sanitize_text_field(wp_unslash((string) $_POST['token'])) : '';
-        // phpcs:enable
+        // Authorized by the job's secret token, checked right below.
+        $id    = self::post('job');
+        $token = self::post('token');
 
         $job = Job::load($id);
         if ($job === null || !$job->checkToken($token)) {
@@ -193,16 +227,15 @@ final class AjaxController {
      */
     public static function jobStatus(): void {
         self::guard();
-        $id  = sanitize_text_field(self::post('job'));
+        $id  = self::post('job');
         $job = $id !== '' ? Job::load($id) : Job::active();
         wp_send_json_success(array('job' => $job !== null ? self::jobPayload($job, $job->status === 'running') : null));
     }
 
     public static function jobCancel(): void {
-        // phpcs:disable WordPress.Security.NonceVerification.Missing -- Authorized by the job's secret token below, or by guard().
-        $id    = isset($_POST['job']) ? sanitize_text_field(wp_unslash((string) $_POST['job'])) : '';
-        $token = isset($_POST['token']) ? sanitize_text_field(wp_unslash((string) $_POST['token'])) : '';
-        // phpcs:enable
+        // Authorized by the job's secret token, checked right below, or else by guard().
+        $id    = self::post('job');
+        $token = self::post('token');
         if ($id !== '' && $token !== '') {
             $job = Job::load($id);
             if ($job !== null && $job->checkToken($token)) {
@@ -282,7 +315,7 @@ final class AjaxController {
             $raw       = null;
 
             if ($encrypted) {
-                $passphrase = self::post('passphrase');
+                $passphrase = self::secret('passphrase');
                 if ($passphrase === '') {
                     $passphrase = Plugin::storedPassphrase();
                 }
@@ -398,7 +431,14 @@ final class AjaxController {
             $input   = array();
             // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Verified in guard().
             foreach (array_keys($_POST) as $key) {
-                $input[(string) $key] = self::post((string) $key);
+                $key = sanitize_key((string) $key);
+                if (in_array($key, self::SECRET_FIELDS, true)) {
+                    $input[$key] = self::secret($key);
+                } elseif (in_array($key, self::URL_FIELDS, true)) {
+                    $input[$key] = self::url($key);
+                } else {
+                    $input[$key] = self::post($key);
+                }
             }
             Plugin::saveSettings($input, $section);
             wp_send_json_success(
@@ -421,7 +461,7 @@ final class AjaxController {
             $saved  = Cloud::config();
             // Secret fields left empty mean "keep the saved value".
             $secret = static function (string $field) use ($saved): string {
-                $value = self::post($field);
+                $value = self::secret($field);
                 return $value !== '' ? $value : (string) ($saved[$field] ?? '');
             };
             $host   = trim(sanitize_text_field(self::post('sftp_host')));
@@ -432,7 +472,7 @@ final class AjaxController {
                 'secret_key'       => $secret('secret_key'),
                 'bucket'           => sanitize_text_field(self::post('bucket')),
                 'region'           => sanitize_text_field(self::post('region')),
-                'endpoint'         => esc_url_raw(self::post('endpoint')),
+                'endpoint'         => self::url('endpoint'),
                 'account_id'       => sanitize_text_field(self::post('account_id')),
                 'path_style'       => self::flag('path_style', true),
                 'path'             => sanitize_text_field(self::post('path')),

@@ -249,7 +249,7 @@ final class Peer {
 
         $message = $isJson ? (string) ($json['message'] ?? '') : '';
         if ($code === 404 && $message === '') {
-            $message = __('The other site does not have Slice Backup 1.2 or newer active, or its REST API is blocked.', 'slice-backup');
+            $message = __('The other site does not have Slice Backup active, or its REST API is blocked.', 'slice-backup');
         }
         $error = PeerError::make(
             /* translators: 1: HTTP status, 2: message. */

@@ -106,7 +106,7 @@ final class RestController {
                 )
             );
         }
-        // Job progress is authorized by the job's own token: a restore replaces the
+        // Job progress is authorized by the job's own random token: a restore replaces the
         // database (and with it the transfer key), but the sender must keep following it.
         register_rest_route(
             self::NAMESPACE_V1,
@@ -114,7 +114,7 @@ final class RestController {
             array(
                 'methods'             => \WP_REST_Server::CREATABLE,
                 'callback'            => array(__CLASS__, 'peerJob'),
-                'permission_callback' => '__return_true',
+                'permission_callback' => array(__CLASS__, 'checkJobToken'),
             )
         );
 
@@ -276,10 +276,14 @@ final class RestController {
                 // Plugins and themes are only changed when the user ticks the option on this site's own
                 // restore screen (or passes --isolate to WP-CLI), never because a request asks for it.
                 'isolate_conflicts' => false,
-                'passphrase'        => (string) ($params['passphrase'] ?? ''),
+                // A passphrase must reach the decryption step byte for byte, so it is not run through a
+                // text sanitizer; the job keeps it only sealed (encrypted) and never outputs it.
+                'passphrase'        => isset($params['passphrase']) && is_scalar($params['passphrase']) ? (string) $params['passphrase'] : '',
             );
             foreach (MigratorEngine::COMPONENTS as $key) {
-                $options['restore_' . $key] = !empty($params['restore_' . $key]);
+                // Server config files and WordPress core are never restored at another site's
+                // request, whatever it asks for: only this site's own administrator can do that.
+                $options['restore_' . $key] = !in_array($key, array('root_files', 'wp_core'), true) && !empty($params['restore_' . $key]);
             }
             $job = MigratorEngine::startRestore(sanitize_file_name((string) ($params['filename'] ?? '')), $options, 'peer');
             MigratorEngine::scheduleBackgroundTick($job);
@@ -311,14 +315,42 @@ final class RestController {
     }
 
     /**
-     * Advances and reports a job started by the other site.
+     * The job a /peer/job request names, if its token matches; null otherwise.
+     */
+    private static function tokenJob(\WP_REST_Request $request): ?Job {
+        $params = $request->get_json_params();
+        $params = is_array($params) ? $params : array();
+        $id     = isset($params['id']) && is_scalar($params['id']) ? sanitize_text_field((string) $params['id']) : '';
+        $token  = isset($params['token']) && is_scalar($params['token']) ? sanitize_text_field((string) $params['token']) : '';
+        if ($id === '' || $token === '') {
+            return null;
+        }
+        $job = Job::load($id);
+        return $job !== null && $job->checkToken($token) ? $job : null;
+    }
+
+    /**
+     * REST permission callback for /peer/job: the request must name an existing job and
+     * carry that job's random 40-character token (compared in constant time). The token is
+     * handed only to the site that started the job, over its HMAC-signed peer request.
+     *
+     * @return true|\WP_Error
+     */
+    public static function checkJobToken(\WP_REST_Request $request) {
+        if (self::tokenJob($request) === null) {
+            return new \WP_Error('slice_backup_peer_denied', __('Unknown or expired job.', 'slice-backup'), array('status' => 403));
+        }
+        return true;
+    }
+
+    /**
+     * Advances and reports a job started by the other site. Authorized by checkJobToken().
      *
      * @return \WP_REST_Response|\WP_Error
      */
     public static function peerJob(\WP_REST_Request $request) {
-        $params = (array) $request->get_json_params();
-        $job    = Job::load(sanitize_text_field((string) ($params['id'] ?? '')));
-        if ($job === null || !$job->checkToken((string) ($params['token'] ?? ''))) {
+        $job = self::tokenJob($request);
+        if ($job === null) {
             return new \WP_Error('slice_backup_peer_denied', __('Unknown or expired job.', 'slice-backup'), array('status' => 403));
         }
         if ($job->status === 'running') {

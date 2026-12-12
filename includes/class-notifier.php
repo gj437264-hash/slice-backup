@@ -45,7 +45,18 @@ final class Notifier {
                 $job->error
             );
 
-        self::send($success, $message, array('job' => $job->id, 'result' => $result, 'error' => $job->error, 'warnings' => $job->warnings));
+        // Only a summary leaves the site: no download link, file list or other site details.
+        $summary = array(
+            'job'       => $job->id,
+            'file'      => $success ? (string) ($result['bundleFile'] ?? '') : '',
+            'sizeBytes' => $success ? (float) ($result['sizeBytes'] ?? 0) : 0,
+            'size'      => $success ? (string) ($result['formattedSize'] ?? '') : '',
+            'encrypted' => $success && !empty($result['encrypted']),
+            'uploaded'  => $success && !empty($result['uploaded']),
+            'error'     => $job->error,
+            'warnings'  => array_values(array_map('strval', (array) $job->warnings)),
+        );
+        self::send($success, $message, $summary);
     }
 
     /**

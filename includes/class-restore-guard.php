@@ -3,9 +3,10 @@
  * Progress tracking for the switch-over phase of a restore.
  *
  * Earlier versions (up to 1.1.2) wrote a temporary must-use plugin into the must-use plugins
- * folder while a restore ran. That is no longer done: the plugin writes nothing outside its
- * own folder under wp_upload_dir(), never changes which plugins are active on its own, and
- * does not touch automatic updates. A restore now protects the site differently:
+ * folder while a restore ran. That is no longer done: no code of this plugin is written there
+ * (the only files a restore puts there are the site's own must-use plugins, when the user
+ * restores that part), it never changes which plugins are active on its own, and it does not
+ * touch automatic updates. A restore now protects the site differently:
  *
  *  - the new database and the plugin/theme folders are prepared next to the live ones and
  *    switched over in one step;
