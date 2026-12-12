@@ -137,9 +137,23 @@
 	color: var(--slicebk-text);
 }
 
+/* The active tab is marked by weight, a bar and a background, not by colour alone, and its
+   text stays dark so contrast does not depend on the admin colour scheme. */
 .slicebk-tab.is-active {
-	background: var(--slicebk-accent);
-	color: #fff;
+	background: var(--slicebk-subtle);
+	box-shadow: inset 0 -3px 0 var(--slicebk-accent);
+	color: var(--slicebk-text);
+	font-weight: 600;
+}
+
+.slicebk-tab.is-active .dashicons {
+	color: var(--slicebk-accent);
+}
+
+.slicebk-panel__intro {
+	margin: -6px 0 16px;
+	color: var(--slicebk-muted);
+	font-size: 14px;
 }
 
 .slicebk-tab:focus-visible,
@@ -1257,6 +1271,11 @@
 	box-shadow: none;
 }
 
+.slicebk-settings-nav a:focus-visible {
+	outline: 2px solid var(--slicebk-accent);
+	outline-offset: 1px;
+}
+
 .slicebk-settings-forms {
 	display: grid;
 	gap: 20px;
@@ -1580,6 +1599,18 @@
 @media (max-width: 782px) {
 	.slicebk-card {
 		padding: 18px 16px;
+	}
+
+	/* Wrap the tabs onto two rows instead of hiding some behind sideways scrolling. */
+	.slicebk-tabs {
+		flex-wrap: wrap;
+		overflow-x: visible;
+	}
+
+	.slicebk-tab {
+		flex: 1 1 auto;
+		justify-content: center;
+		padding: 9px 12px;
 	}
 
 	.slicebk-url-row,

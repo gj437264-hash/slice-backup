@@ -41,8 +41,8 @@ $slice_backup_presets    = array(
 );
 $slice_backup_tabs = array(
     'export'   => array(__('Back up', 'slice-backup'), 'dashicons-upload'),
+    'backups'  => array(__('Saved backups', 'slice-backup'), 'dashicons-portfolio'),
     'import'   => array(__('Restore', 'slice-backup'), 'dashicons-download'),
-    'backups'  => array(__('Backups', 'slice-backup'), 'dashicons-portfolio'),
     'settings' => array(__('Settings', 'slice-backup'), 'dashicons-admin-generic'),
     'system'   => array(__('System', 'slice-backup'), 'dashicons-heart'),
 );
@@ -81,7 +81,7 @@ $slice_backup_problems = array_filter(
             <span class="dashicons dashicons-warning" aria-hidden="true"></span>
             <div>
                 <strong><?php esc_html_e('This server needs attention before backups will work.', 'slice-backup'); ?></strong>
-                <p><?php esc_html_e('Open the System tab for details.', 'slice-backup'); ?></p>
+                <p><a href="#system" data-go-tab="system"><?php esc_html_e('Open the System tab for details.', 'slice-backup'); ?></a></p>
             </div>
         </div>
     <?php endif; ?>
@@ -115,6 +115,7 @@ $slice_backup_problems = array_filter(
 
     <!-- BACK UP -->
     <section class="slicebk-panel" id="slicebk-panel-export" role="tabpanel" aria-labelledby="slicebk-tab-export" hidden>
+        <p class="slicebk-panel__intro"><?php esc_html_e('Create a single file with this site\'s database and files. You can encrypt it, send a copy to your own storage, or send it straight to another site.', 'slice-backup'); ?></p>
         <form id="slicebk-export-form" class="slicebk-layout" novalidate>
             <div class="slicebk-layout__main">
                 <?php if ($view['isMultisite']) : ?>
@@ -292,6 +293,7 @@ $slice_backup_problems = array_filter(
 
     <!-- RESTORE -->
     <section class="slicebk-panel" id="slicebk-panel-import" role="tabpanel" aria-labelledby="slicebk-tab-import" hidden>
+        <p class="slicebk-panel__intro"><?php esc_html_e('Put a backup back onto this site, or copy another site here.', 'slice-backup'); ?></p>
         <div class="slicebk-layout slicebk-layout--narrow">
             <div class="slicebk-layout__main">
                 <div class="slicebk-card">
@@ -512,6 +514,7 @@ $slice_backup_problems = array_filter(
 
     <!-- BACKUPS -->
     <section class="slicebk-panel" id="slicebk-panel-backups" role="tabpanel" aria-labelledby="slicebk-tab-backups" hidden>
+        <p class="slicebk-panel__intro"><?php esc_html_e('Backups kept on this server and in your cloud storage. Download, restore, copy to cloud storage or delete them here.', 'slice-backup'); ?></p>
         <div class="slicebk-card">
             <div class="slicebk-toolbar">
                 <div>
@@ -560,6 +563,7 @@ $slice_backup_problems = array_filter(
         $slice_backup_sched    = $slice_backup_s['schedule'];
         $slice_backup_datetime = (string) get_option('date_format') . ' ' . (string) get_option('time_format');
         ?>
+        <p class="slicebk-panel__intro"><?php esc_html_e('Cloud storage, transfers between sites, scheduled backups, encryption and general options. Each section has its own Save button.', 'slice-backup'); ?></p>
         <div class="slicebk-settings-layout">
         <nav class="slicebk-settings-nav" aria-label="<?php esc_attr_e('Settings sections', 'slice-backup'); ?>">
             <a href="#slicebk-set-cloud"><span class="dashicons dashicons-cloud" aria-hidden="true"></span><?php esc_html_e('Cloud storage', 'slice-backup'); ?></a>
@@ -964,6 +968,7 @@ $slice_backup_problems = array_filter(
 
     <!-- SYSTEM -->
     <section class="slicebk-panel" id="slicebk-panel-system" role="tabpanel" aria-labelledby="slicebk-tab-system" hidden>
+        <p class="slicebk-panel__intro"><?php esc_html_e('Checks whether this server can create and restore backups, and what to do if something needs fixing.', 'slice-backup'); ?></p>
         <div class="slicebk-card">
             <div class="slicebk-toolbar">
                 <div>
