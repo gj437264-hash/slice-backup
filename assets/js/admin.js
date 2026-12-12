@@ -108,7 +108,7 @@
 
 	function httpMessage(status, text) {
 		if (status === 413) {
-			return __('The server rejected the upload because it is too large. Try again; if it keeps failing, copy the bundle into the backup folder by FTP instead.', D);
+			return __('The server rejected the upload because it is too large. Try again; if it keeps failing, copy the backup file into the backup folder by FTP instead.', D);
 		}
 		if (status === 502 || status === 503 || status === 504 || status === 524) {
 			return sprintf(__('The server did not respond in time (HTTP %d).', D), status);
@@ -474,7 +474,7 @@
 		cancelBtn.addEventListener('click', function () {
 			confirmDialog({
 				title: __('Cancel this job?', D),
-				message: __('Cancelling a backup removes its unfinished files. Cancelling a restore before the switch-over leaves this site as it was. After the switch-over, the restored site stays live and you can still undo it. Media and other files copied straight into place stay as they are.', D),
+				message: __('Cancelling a backup removes its unfinished files. Cancelling a restore before the switch-over leaves this site\'s database, plugins and themes as they were. After the switch-over, the restored site stays live and you can still undo it. Media and other files copied straight into place stay as they are.', D),
 				confirmLabel: __('Cancel job', D),
 				danger: true
 			}).then(function (ok) {
@@ -724,7 +724,7 @@
 				// Overwriting another site deserves an explicit confirmation.
 				confirmDialog({
 					title: __('Overwrite the other site?', D),
-					message: __('After the bundle arrives, the other site is replaced with this one. This cannot be undone there.', D),
+					message: __('After the backup arrives, the other site is replaced with this one. This cannot be undone there.', D),
 					confirmLabel: __('Send and restore', D),
 					danger: true
 				}).then(function (ok) {
@@ -1020,6 +1020,10 @@
 			select.appendChild(el('option', { value: bundle.filename, text: (bundle.encrypted ? '🔒 ' : '') + bundle.filename + ' (' + bundle.formattedSize + ', ' + bundle.createdDate + ')' }));
 		});
 		select.value = current;
+		var empty = $('#slicebk-saved-empty');
+		if (empty) {
+			empty.hidden = state.bundles === null || state.bundles.length > 0;
+		}
 	}
 
 	function fillCloudSelect() {
@@ -1029,7 +1033,7 @@
 		}
 		select.textContent = '';
 		var items = state.cloud || [];
-		select.appendChild(el('option', { value: '', text: items.length ? __('Select a bundle…', D) : __('No bundles in cloud storage', D) }));
+		select.appendChild(el('option', { value: '', text: items.length ? __('Select a backup…', D) : __('No backups in cloud storage', D) }));
 		items.forEach(function (item) {
 			var local = (state.bundles || []).some(function (b) { return b.filename === item.filename; });
 			select.appendChild(el('option', { value: item.filename, text: item.filename + ' (' + item.formattedSize + ', ' + item.modifiedDate + ')' + (local ? ' — ' + __('already on server', D) : '') }));
@@ -1110,7 +1114,7 @@
 		var details = $('#slicebk-bundle-details');
 		details.hidden = false;
 		details.textContent = '';
-		details.appendChild(el('p', { className: 'slicebk-loading' }, [el('span', { className: 'spinner is-active' }), __('Reading bundle…', D)]));
+		details.appendChild(el('p', { className: 'slicebk-loading' }, [el('span', { className: 'spinner is-active' }), __('Reading backup…', D)]));
 		$('#slicebk-restore-result').hidden = true;
 		$('#slicebk-restore-form').hidden = true;
 
@@ -1172,7 +1176,7 @@
 		}
 		rows.forEach(function (pair) { pair.forEach(function (node) { dl.appendChild(node); }); });
 
-		details.appendChild(el('h3', { className: 'slicebk-subtitle' }, [icon(data.encrypted ? 'dashicons-unlock' : 'dashicons-media-archive'), __('Bundle details', D)]));
+		details.appendChild(el('h3', { className: 'slicebk-subtitle' }, [icon(data.encrypted ? 'dashicons-unlock' : 'dashicons-media-archive'), __('Backup details', D)]));
 		details.appendChild(dl);
 		if (m) {
 			details.appendChild(chips(m.components));
