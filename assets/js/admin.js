@@ -2003,7 +2003,7 @@
 	/* System                                                              */
 	/* ------------------------------------------------------------------ */
 
-	var statusText = { ok: __('OK', D), warn: __('Check', D), fail: __('Problem', D), info: __('Info', D) };
+	var statusText = { ok: __('Passed', D), warn: __('Warning', D), fail: __('Failed', D), info: __('Info', D) };
 
 	function runProbe() {
 		var row = $('[data-check="probe"]');
@@ -2018,7 +2018,7 @@
 			badge.textContent = statusText[r.status] || r.status;
 			row.querySelector('.slicebk-check-row__value').textContent = r.value;
 			var help = row.querySelector('.slicebk-check-row__help');
-			help.textContent = r.help || '';
+			help.textContent = r.help && (r.status === 'fail' || r.status === 'warn') ? sprintf(__('What to do: %s', D), r.help) : (r.help || '');
 			help.hidden = !r.help;
 		}).catch(function () {
 			row.querySelector('.slicebk-check-row__value').textContent = __('Could not test', D);

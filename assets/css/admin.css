@@ -1277,6 +1277,14 @@
 
 /* System checks --------------------------------------------------------- */
 
+.slicebk-check-summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 4px 0 6px;
+}
+
 .slicebk-checks {
 	margin: 0;
 }

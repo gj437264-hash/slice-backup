@@ -47,10 +47,10 @@ $slice_backup_tabs = array(
     'system'   => array(__('System', 'slice-backup'), 'dashicons-heart'),
 );
 $slice_backup_status_labels = array(
-    'ok'   => __('OK', 'slice-backup'),
-    'warn' => __('Check', 'slice-backup'),
-    'fail' => __('Problem', 'slice-backup'),
-    'info' => __('Info', 'slice-backup'),
+    'ok'      => __('Passed', 'slice-backup'),
+    'warn'    => __('Warning', 'slice-backup'),
+    'fail'    => __('Failed', 'slice-backup'),
+    'info'    => __('Info', 'slice-backup'),
     'pending' => __('Testing', 'slice-backup'),
 );
 $slice_backup_problems = array_filter(
@@ -1061,15 +1061,62 @@ $slice_backup_problems = array_filter(
             <div class="slicebk-toolbar">
                 <div>
                     <h2 class="slicebk-card__title"><?php esc_html_e('System check', 'slice-backup'); ?></h2>
-                    <p class="slicebk-muted"><?php esc_html_e('Live values from this server.', 'slice-backup'); ?></p>
+                    <p class="slicebk-muted"><?php esc_html_e('Live values from this server. Anything that needs fixing is listed first.', 'slice-backup'); ?></p>
                 </div>
                 <div class="slicebk-toolbar__actions">
                     <button type="button" class="button" id="slicebk-copy-report"><span class="dashicons dashicons-clipboard" aria-hidden="true"></span> <?php esc_html_e('Copy report', 'slice-backup'); ?></button>
                 </div>
             </div>
+            <?php
+            // Display only: count and order the rows the system check already returned.
+            $slice_backup_counts = array(
+                'fail' => 0,
+                'warn' => 0,
+                'ok'   => 0,
+            );
+            foreach ($view['checks'] as $slice_backup_row) {
+                if (isset($slice_backup_counts[$slice_backup_row['status']])) {
+                    ++$slice_backup_counts[$slice_backup_row['status']];
+                }
+            }
+            ?>
+            <p class="slicebk-check-summary">
+                <span class="slicebk-badge slicebk-badge--fail">
+                    <?php
+                    /* translators: %d: number of failed checks. */
+                    echo esc_html(sprintf(__('Failed: %d', 'slice-backup'), $slice_backup_counts['fail']));
+                    ?>
+                </span>
+                <span class="slicebk-badge slicebk-badge--warn">
+                    <?php
+                    /* translators: %d: number of checks with a warning. */
+                    echo esc_html(sprintf(__('Warnings: %d', 'slice-backup'), $slice_backup_counts['warn']));
+                    ?>
+                </span>
+                <span class="slicebk-badge slicebk-badge--ok">
+                    <?php
+                    /* translators: %d: number of passed checks. */
+                    echo esc_html(sprintf(__('Passed: %d', 'slice-backup'), $slice_backup_counts['ok']));
+                    ?>
+                </span>
+                <span class="slicebk-muted slicebk-small"><?php esc_html_e('The web-access test runs after the page loads and is not counted here.', 'slice-backup'); ?></span>
+            </p>
+            <p class="slicebk-muted slicebk-small"><?php esc_html_e('Failed: backups or restores may not work until this is fixed. Warning: works, but worth fixing. Info: for reference.', 'slice-backup'); ?></p>
             <ul class="slicebk-checks" id="slicebk-checks">
                 <?php
-                $slice_backup_rows   = $view['checks'];
+                $slice_backup_rows = array();
+                foreach (array('fail', 'warn', 'ok', 'info') as $slice_backup_status) {
+                    foreach ($view['checks'] as $slice_backup_row) {
+                        if ($slice_backup_row['status'] === $slice_backup_status) {
+                            $slice_backup_rows[] = $slice_backup_row;
+                        }
+                    }
+                }
+                foreach ($view['checks'] as $slice_backup_row) {
+                    if (!in_array($slice_backup_row['status'], array('fail', 'warn', 'ok', 'info'), true)) {
+                        $slice_backup_rows[] = $slice_backup_row;
+                    }
+                }
                 $slice_backup_rows[] = array(
                     'id'     => 'probe',
                     'label'  => __('Backups hidden from the web', 'slice-backup'),
@@ -1083,7 +1130,14 @@ $slice_backup_problems = array_filter(
                         <span class="slicebk-badge slicebk-badge--<?php echo esc_attr($slice_backup_row['status']); ?>"><?php echo esc_html($slice_backup_status_labels[$slice_backup_row['status']] ?? '…'); ?></span>
                         <span class="slicebk-check-row__label"><?php echo esc_html($slice_backup_row['label']); ?></span>
                         <span class="slicebk-check-row__value"><?php echo esc_html($slice_backup_row['value']); ?></span>
-                        <?php if ($slice_backup_row['help'] !== '') : ?>
+                        <?php if ($slice_backup_row['help'] !== '' && in_array($slice_backup_row['status'], array('fail', 'warn'), true)) : ?>
+                            <span class="slicebk-check-row__help">
+                                <?php
+                                /* translators: %s: advice from the system check. */
+                                echo esc_html(sprintf(__('What to do: %s', 'slice-backup'), $slice_backup_row['help']));
+                                ?>
+                            </span>
+                        <?php elseif ($slice_backup_row['help'] !== '') : ?>
                             <span class="slicebk-check-row__help"><?php echo esc_html($slice_backup_row['help']); ?></span>
                         <?php else : ?>
                             <span class="slicebk-check-row__help" hidden></span>
