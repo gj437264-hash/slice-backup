@@ -212,7 +212,7 @@ $slice_backup_problems = array_filter(
                         <div class="slicebk-stack">
                             <label class="slicebk-check"><input type="checkbox" name="exclude_spam" value="1" checked> <span><strong><?php esc_html_e('Skip spam and trashed comments', 'slice-backup'); ?></strong></span></label>
                             <label class="slicebk-check"><input type="checkbox" name="exclude_revisions" value="1"> <span><strong><?php esc_html_e('Skip post revisions and trashed posts', 'slice-backup'); ?></strong></span></label>
-                            <label class="slicebk-check"><input type="checkbox" name="exclude_transients" value="1" checked> <span><strong><?php esc_html_e('Skip cached data (transients)', 'slice-backup'); ?></strong><small><?php esc_html_e('Safe: WordPress rebuilds this cache automatically.', 'slice-backup'); ?></small></span></label>
+                            <label class="slicebk-check"><input type="checkbox" name="exclude_transients" value="1" checked> <span><strong><?php esc_html_e('Skip temporary cached data', 'slice-backup'); ?></strong><small><?php esc_html_e('Safe: WordPress rebuilds this cache automatically.', 'slice-backup'); ?></small></span></label>
                         </div>
                     </details>
                 </div>
@@ -233,7 +233,8 @@ $slice_backup_problems = array_filter(
                             <?php endif; ?>
                             <label class="slicebk-field">
                                 <span class="slicebk-field__label"><?php esc_html_e('Passphrase', 'slice-backup'); ?></span>
-                                <input type="password" name="passphrase" autocomplete="new-password" minlength="8" placeholder="<?php echo esc_attr(!empty($view['settings']['encryption']['has_passphrase']) ? __('Saved passphrase', 'slice-backup') : __('At least 8 characters', 'slice-backup')); ?>">
+                                <input type="password" name="passphrase" autocomplete="new-password" minlength="8" aria-describedby="slicebk-export-passphrase-help" placeholder="<?php echo esc_attr(!empty($view['settings']['encryption']['has_passphrase']) ? __('Saved passphrase', 'slice-backup') : __('At least 8 characters', 'slice-backup')); ?>">
+                                <small class="slicebk-field__help" id="slicebk-export-passphrase-help"><?php echo !empty($view['settings']['encryption']['has_passphrase']) ? esc_html__('Leave empty to use your saved passphrase. A new one must be at least 8 characters.', 'slice-backup') : esc_html__('At least 8 characters. Write it down: without it the backup cannot be restored.', 'slice-backup'); ?></small>
                             </label>
                         </div>
 
@@ -669,11 +670,14 @@ $slice_backup_problems = array_filter(
                         </label>
                         <label class="slicebk-field">
                             <span class="slicebk-field__label"><?php esc_html_e('Secret access key', 'slice-backup'); ?></span>
-                            <input type="password" name="secret_key" autocomplete="new-password" placeholder="<?php echo esc_attr(!empty($slice_backup_cloud['has_secret']) ? __('Saved — leave empty to keep', 'slice-backup') : ''); ?>">
+                            <input type="password" name="secret_key" autocomplete="new-password" aria-describedby="slicebk-secret-help" placeholder="<?php echo esc_attr(!empty($slice_backup_cloud['has_secret']) ? __('Saved — leave empty to keep', 'slice-backup') : ''); ?>">
+                            <?php if (!empty($slice_backup_cloud['has_secret'])) : ?>
+                                <small class="slicebk-field__help" id="slicebk-secret-help"><?php esc_html_e('A secret key is saved. Leave this empty to keep it.', 'slice-backup'); ?></small>
+                            <?php endif; ?>
                         </label>
                         <label class="slicebk-check" data-cloud-field="pathStyle">
                             <input type="checkbox" name="path_style" value="1" <?php checked(!empty($slice_backup_cloud['path_style'])); ?>>
-                            <span><strong><?php esc_html_e('Path-style URLs', 'slice-backup'); ?></strong><small><?php esc_html_e('Needed by most self-hosted servers such as MinIO.', 'slice-backup'); ?></small></span>
+                            <span><strong><?php esc_html_e('Use path-style addresses', 'slice-backup'); ?></strong><small><?php esc_html_e('Needed by most self-hosted servers such as MinIO.', 'slice-backup'); ?></small></span>
                         </label>
                     </div>
                     <p class="slicebk-muted slicebk-small"><?php esc_html_e('The secret key is stored encrypted with your site\'s security keys. Give the key access to this bucket only, with permission to list, read, write and delete.', 'slice-backup'); ?></p>
@@ -701,12 +705,18 @@ $slice_backup_problems = array_filter(
                     </div>
                     <label class="slicebk-field" data-sftp-auth="password">
                         <span class="slicebk-field__label"><?php esc_html_e('Password', 'slice-backup'); ?></span>
-                        <input type="password" name="sftp_password" autocomplete="new-password" placeholder="<?php echo esc_attr(!empty($slice_backup_cloud['has_sftp_password']) ? __('Saved — leave empty to keep', 'slice-backup') : ''); ?>">
+                        <input type="password" name="sftp_password" autocomplete="new-password" aria-describedby="slicebk-sftp-password-help" placeholder="<?php echo esc_attr(!empty($slice_backup_cloud['has_sftp_password']) ? __('Saved — leave empty to keep', 'slice-backup') : ''); ?>">
+                        <?php if (!empty($slice_backup_cloud['has_sftp_password'])) : ?>
+                            <small class="slicebk-field__help" id="slicebk-sftp-password-help"><?php esc_html_e('A password is saved. Leave this empty to keep it.', 'slice-backup'); ?></small>
+                        <?php endif; ?>
                     </label>
                     <div data-sftp-auth="key">
                         <label class="slicebk-field">
                             <span class="slicebk-field__label"><?php esc_html_e('Private key (OpenSSH or PEM)', 'slice-backup'); ?></span>
-                            <textarea name="sftp_key" rows="4" class="slicebk-key-input" spellcheck="false" autocomplete="off" placeholder="<?php echo esc_attr(!empty($slice_backup_cloud['has_sftp_key']) ? __('Saved — leave empty to keep', 'slice-backup') : '-----BEGIN OPENSSH PRIVATE KEY-----'); ?>"></textarea>
+                            <textarea name="sftp_key" rows="4" class="slicebk-key-input" spellcheck="false" autocomplete="off" aria-describedby="slicebk-sftp-key-help" placeholder="<?php echo esc_attr(!empty($slice_backup_cloud['has_sftp_key']) ? __('Saved — leave empty to keep', 'slice-backup') : '-----BEGIN OPENSSH PRIVATE KEY-----'); ?>"></textarea>
+                            <?php if (!empty($slice_backup_cloud['has_sftp_key'])) : ?>
+                                <small class="slicebk-field__help" id="slicebk-sftp-key-help"><?php esc_html_e('A private key is saved. Leave this empty to keep it.', 'slice-backup'); ?></small>
+                            <?php endif; ?>
                         </label>
                         <label class="slicebk-field">
                             <span class="slicebk-field__label"><?php esc_html_e('Key passphrase (if any)', 'slice-backup'); ?></span>
@@ -899,13 +909,13 @@ $slice_backup_problems = array_filter(
                 <label class="slicebk-check slicebk-indent"><input type="checkbox" name="delete_local" value="1" <?php checked(!empty($slice_backup_sched['delete_local'])); ?>> <span><strong><?php esc_html_e('Then delete the server copy', 'slice-backup'); ?></strong></span></label>
             </div>
 
-            <h3 class="slicebk-subtitle"><?php esc_html_e('Keep (grandfather-father-son rotation)', 'slice-backup'); ?></h3>
+            <h3 class="slicebk-subtitle"><?php esc_html_e('How many scheduled backups to keep', 'slice-backup'); ?></h3>
             <div class="slicebk-grid-3">
                 <label class="slicebk-field"><span class="slicebk-field__label"><?php esc_html_e('Daily backups', 'slice-backup'); ?></span><input type="number" name="keep_daily" min="1" max="365" value="<?php echo esc_attr((string) $slice_backup_sched['keep_daily']); ?>"></label>
                 <label class="slicebk-field"><span class="slicebk-field__label"><?php esc_html_e('Weekly backups', 'slice-backup'); ?></span><input type="number" name="keep_weekly" min="0" max="104" value="<?php echo esc_attr((string) $slice_backup_sched['keep_weekly']); ?>"></label>
                 <label class="slicebk-field"><span class="slicebk-field__label"><?php esc_html_e('Monthly backups', 'slice-backup'); ?></span><input type="number" name="keep_monthly" min="0" max="120" value="<?php echo esc_attr((string) $slice_backup_sched['keep_monthly']); ?>"></label>
             </div>
-            <p class="slicebk-muted slicebk-small"><?php esc_html_e('The newest backup of each of the last N days, weeks and months is kept; older scheduled backups are deleted on the server and in cloud storage. Manual backups are never touched by this rule.', 'slice-backup'); ?></p>
+            <p class="slicebk-muted slicebk-small"><?php esc_html_e('The newest backup of each of the last N days, weeks and months is kept; older scheduled backups are deleted on the server and in cloud storage. Manual backups are never touched by this rule. (This is sometimes called grandfather-father-son rotation.)', 'slice-backup'); ?></p>
 
             <h3 class="slicebk-subtitle"><?php esc_html_e('Notifications', 'slice-backup'); ?></h3>
             <div class="slicebk-grid-3">
@@ -926,7 +936,11 @@ $slice_backup_problems = array_filter(
                     <input type="url" name="webhook" value="<?php echo esc_attr($slice_backup_sched['webhook']); ?>" placeholder="https://hooks.slack.com/…">
                 </label>
             </div>
-            <p class="slicebk-muted slicebk-small"><?php esc_html_e('The webhook receives a JSON POST with event (backup.succeeded or backup.failed), site, message and details. Works with Slack, Discord, Zapier and similar services.', 'slice-backup'); ?></p>
+            <p class="slicebk-muted slicebk-small"><?php esc_html_e('Optional: a web address that is sent a short message after every scheduled backup, whether it succeeded or failed. The Email me setting does not apply to it. Works with Slack, Discord, Zapier and similar services.', 'slice-backup'); ?></p>
+            <details class="slicebk-details slicebk-details--minor">
+                <summary><?php esc_html_e('Technical details', 'slice-backup'); ?></summary>
+                <p class="slicebk-muted slicebk-small"><?php esc_html_e('The webhook receives a JSON POST with event (backup.succeeded or backup.failed), site, message and details.', 'slice-backup'); ?></p>
+            </details>
 
             <div class="slicebk-form-actions">
                 <button type="submit" class="button button-primary"><?php esc_html_e('Save schedule', 'slice-backup'); ?></button>
@@ -940,7 +954,11 @@ $slice_backup_problems = array_filter(
             <?php if (!$view['cryptoReady']) : ?>
                 <div class="slicebk-callout slicebk-callout--error"><span class="dashicons dashicons-warning" aria-hidden="true"></span><p><?php esc_html_e('This server lacks the PHP OpenSSL extension, so encryption is unavailable.', 'slice-backup'); ?></p></div>
             <?php endif; ?>
-            <p class="slicebk-muted"><?php esc_html_e('Bundles are encrypted with AES-256-GCM; the key is derived from your passphrase with PBKDF2-SHA256 (310,000 rounds). Any change to an encrypted bundle is detected when restoring.', 'slice-backup'); ?></p>
+            <p class="slicebk-muted"><?php esc_html_e('Encrypted backups can only be opened with your passphrase, and any change to an encrypted backup is detected when restoring. A saved passphrase is used for scheduled backups and as the default for manual ones.', 'slice-backup'); ?></p>
+            <details class="slicebk-details slicebk-details--minor">
+                <summary><?php esc_html_e('Technical details', 'slice-backup'); ?></summary>
+                <p class="slicebk-muted slicebk-small"><?php esc_html_e('Backups are encrypted with AES-256-GCM; the key is derived from your passphrase with PBKDF2-SHA256 (310,000 rounds).', 'slice-backup'); ?></p>
+            </details>
 
             <p>
                 <?php if (!empty($slice_backup_s['encryption']['from_constant'])) : ?>
@@ -955,7 +973,8 @@ $slice_backup_problems = array_filter(
             <div class="slicebk-grid-2">
                 <label class="slicebk-field">
                     <span class="slicebk-field__label"><?php echo !empty($slice_backup_s['encryption']['has_passphrase']) ? esc_html__('New passphrase', 'slice-backup') : esc_html__('Passphrase', 'slice-backup'); ?></span>
-                    <input type="password" name="passphrase" minlength="8" autocomplete="new-password">
+                    <input type="password" name="passphrase" minlength="8" autocomplete="new-password" aria-describedby="slicebk-passphrase-help">
+                    <small class="slicebk-field__help" id="slicebk-passphrase-help"><?php echo !empty($slice_backup_s['encryption']['has_passphrase']) ? esc_html__('At least 8 characters. Leave empty to keep the saved passphrase.', 'slice-backup') : esc_html__('At least 8 characters.', 'slice-backup'); ?></small>
                 </label>
                 <label class="slicebk-field">
                     <span class="slicebk-field__label"><?php esc_html_e('Repeat passphrase', 'slice-backup'); ?></span>
@@ -988,9 +1007,9 @@ $slice_backup_problems = array_filter(
             </label>
 
             <label class="slicebk-field">
-                <span class="slicebk-field__label"><?php esc_html_e('Database rows per query', 'slice-backup'); ?></span>
+                <span class="slicebk-field__label"><?php esc_html_e('Database rows read at a time', 'slice-backup'); ?></span>
                 <input type="number" name="chunk_size" min="500" max="10000" step="100" value="<?php echo esc_attr((string) $view['settings']['chunk_size']); ?>">
-                <small class="slicebk-field__help"><?php esc_html_e('Lower this if backups fail with memory errors on tables with very large rows. Default: 2500.', 'slice-backup'); ?></small>
+                <small class="slicebk-field__help"><?php esc_html_e('Change this only if backups fail. Lower it if backups fail with memory errors on tables with very large rows. Default: 2500.', 'slice-backup'); ?></small>
             </label>
 
             <div class="slicebk-field">
@@ -1000,9 +1019,9 @@ $slice_backup_problems = array_filter(
             </div>
 
             <label class="slicebk-field">
-                <span class="slicebk-field__label"><?php esc_html_e('Seconds per step', 'slice-backup'); ?></span>
+                <span class="slicebk-field__label"><?php esc_html_e('Seconds per work step', 'slice-backup'); ?></span>
                 <input type="number" name="step_seconds" min="5" max="120" step="1" value="<?php echo esc_attr((string) $view['settings']['step_seconds']); ?>">
-                <small class="slicebk-field__help"><?php esc_html_e('Backups and restores work in steps of this length and continue automatically. Keep it below your host\'s request time limit. Default: 20.', 'slice-backup'); ?></small>
+                <small class="slicebk-field__help"><?php esc_html_e('Change this only if backups or restores fail. They work in steps of this length and continue automatically; keep it below your host\'s request time limit. Default: 20.', 'slice-backup'); ?></small>
             </label>
 
             <div class="slicebk-field">

@@ -1017,7 +1017,7 @@
 			select.remove(1);
 		}
 		(state.bundles || []).forEach(function (bundle) {
-			select.appendChild(el('option', { value: bundle.filename, text: (bundle.encrypted ? '🔒 ' : '') + bundle.filename + ' (' + bundle.formattedSize + ', ' + bundle.createdDate + ')' }));
+			select.appendChild(el('option', { value: bundle.filename, text: bundle.filename + ' (' + bundle.formattedSize + ', ' + bundle.createdDate + (bundle.encrypted ? ', ' + __('encrypted', D) : '') + ')' }));
 		});
 		select.value = current;
 		var empty = $('#slicebk-saved-empty');
@@ -1567,8 +1567,8 @@
 
 		var stats = el('ul', { className: 'slicebk-stats' });
 		if (db) {
-			stats.appendChild(el('li', {}, [el('strong', { text: String(db.statements) }), el('span', { text: __('SQL statements run', D) })]));
-			stats.appendChild(el('li', { className: db.errors ? 'is-warn' : '' }, [el('strong', { text: String(db.errors) }), el('span', { text: __('SQL errors', D) })]));
+			stats.appendChild(el('li', {}, [el('strong', { text: String(db.statements) }), el('span', { text: __('database commands run', D) })]));
+			stats.appendChild(el('li', { className: db.errors ? 'is-warn' : '' }, [el('strong', { text: String(db.errors) }), el('span', { text: __('database errors', D) })]));
 		}
 		if (replace) {
 			stats.appendChild(el('li', {}, [el('strong', { text: String(replace.rowsUpdated || 0) }), el('span', { text: __('rows with updated URLs', D) })]));
