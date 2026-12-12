@@ -429,6 +429,7 @@
 			var milestone = (job.type || '') + '|' + (p.label || '') + '|' + Math.floor(percent / 25);
 			if (milestone !== Jobs.announced) {
 				Jobs.announced = milestone;
+				/* translators: 1: job, for example "Creating backup", 2: current step, 3: percent done. */
 				announce(sprintf(__('%1$s: %2$s, %3$d%% done.', D), jobTitles[job.type] || '', p.label || '', Math.floor(percent)));
 			}
 		},
@@ -1284,6 +1285,7 @@
 		progress.hidden = false;
 		dropzone.classList.add('is-disabled');
 		resetRestore();
+		/* translators: %s: file name. */
 		announce(sprintf(__('Uploading %s.', D), file.name));
 
 		function report() {
@@ -1415,11 +1417,14 @@
 			var undoable = ['db', 'plugins', 'themes'];
 			var canUndo = chosen.filter(function (k) { return undoable.indexOf(k) !== -1; }).map(componentLabel);
 			var inPlace = chosen.filter(function (k) { return undoable.indexOf(k) === -1; }).map(componentLabel);
+			/* translators: 1: site address, 2: list of parts, for example "Database, Plugins". */
 			var message = [sprintf(__('This replaces the following on %1$s: %2$s.', D), cfg.siteUrl, chosen.map(componentLabel).join(', '))];
 			if (canUndo.length) {
+				/* translators: %s: list of parts, for example "Database, Plugins". */
 				message.push(sprintf(__('These parts can be undone for 7 days with “Undo this restore”: %s.', D), canUndo.join(', ')));
 			}
 			if (inPlace.length) {
+				/* translators: %s: list of parts, for example "Media library, Translations". */
 				message.push(sprintf(__('These parts are copied straight into place and cannot be undone: %s.', D), inPlace.join(', ')));
 			}
 
@@ -2018,6 +2023,7 @@
 			badge.textContent = statusText[r.status] || r.status;
 			row.querySelector('.slicebk-check-row__value').textContent = r.value;
 			var help = row.querySelector('.slicebk-check-row__help');
+			/* translators: %s: advice from the system check. */
 			help.textContent = r.help && (r.status === 'fail' || r.status === 'warn') ? sprintf(__('What to do: %s', D), r.help) : (r.help || '');
 			help.hidden = !r.help;
 		}).catch(function () {
