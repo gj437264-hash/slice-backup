@@ -256,6 +256,10 @@ class MigratorEngine {
         }
 
         $steps = array();
+        // A backup that was verified when it was made is compared with that result before it is used.
+        if (Verifier::readSidecar($filename) !== null) {
+            $steps[] = 'verify_bundle';
+        }
         if ($encrypted) {
             $steps[] = 'decrypt';
         }
@@ -718,6 +722,7 @@ class MigratorEngine {
             'verify'        => __('Verifying the backup', 'slice-backup'),
             'verify_final'  => __('Verifying the saved backup', 'slice-backup'),
             'encrypt'       => __('Encrypting the bundle', 'slice-backup'),
+            'verify_bundle' => __('Checking the backup against its verification record', 'slice-backup'),
             'decrypt'      => __('Decrypting the bundle', 'slice-backup'),
             'extract'       => __('Unpacking the bundle', 'slice-backup'),
             'inspect'       => __('Checking plugins and themes', 'slice-backup'),
@@ -924,6 +929,17 @@ class MigratorEngine {
         $job->save();
         self::cleanupWork($job, true);
 
+        if ($job->type === 'export') {
+            Verifier::recordRun(
+                array(
+                    'origin' => $job->origin,
+                    'bundle' => (string) ($job->data['name'] ?? ''),
+                    'level'  => 'none',
+                    'ok'     => false,
+                    'error'  => $message,
+                )
+            );
+        }
         if ($job->origin === 'schedule') {
             Notifier::backupResult(false, $job, null);
         }
@@ -1508,6 +1524,9 @@ class MigratorEngine {
                 throw new \RuntimeException(esc_html__('The downloaded file is not a valid Slice Backup bundle (it may be damaged, or the link did not point at a bundle). Nothing was imported.', 'slice-backup'));
 
             /* Restore ----------------------------------------------------- */
+            case 'verify_bundle':
+                return self::verifyBeforeRestoreStep($job, $state, $deadline);
+
             case 'decrypt':
                 $source = Storage::path((string) $job->options['filename']);
                 $target = (string) $job->data['zip'];
@@ -2509,6 +2528,48 @@ class MigratorEngine {
             'skipped'  => (int) ($pre['skipped'] ?? 0),
         );
         self::setProgress($job, $label, 1.0);
+        return true;
+    }
+
+    /**
+     * Restore, first step: compares the stored bundle with the result recorded when it was
+     * verified. A difference is a warning, not a stop: the user may still want the restore,
+     * and everything after this step is staged and can be undone.
+     *
+     * @param array<string, mixed> $state
+     */
+    private static function verifyBeforeRestoreStep(Job $job, array &$state, float $deadline): bool {
+        $name   = (string) $job->options['filename'];
+        $record = Verifier::readSidecar($name);
+        if ($record === null) {
+            return true; // The record disappeared since the restore started; nothing to compare.
+        }
+        $label = __('Checking the backup against its verification record', 'slice-backup');
+        $path  = Storage::path($name);
+
+        try {
+            $done  = Verifier::digestStep($path, $state, $deadline);
+            $total = max(1.0, Storage::filesize($path));
+            self::setProgress($job, $label, (float) ($state['offset'] ?? 0) / $total);
+            if (!$done) {
+                return false;
+            }
+            $changed = !hash_equals($record['digest'], (string) $state['digest']) || (float) $state['size'] !== $record['size'];
+        } catch (\Throwable $e) {
+            $changed = false; // The file could not be read for this check; the restore itself will report real read errors.
+        }
+
+        $warning = '';
+        if ($record['level'] === 'failed') {
+            $warning = __('This backup failed verification when it was created, so it may be incomplete or damaged. The restore continues, and the swap can be undone.', 'slice-backup');
+        }
+        if ($changed) {
+            $warning = __('This file no longer matches the checksum recorded when the backup was verified, so it was changed or damaged since then. The restore continues, and the swap can be undone.', 'slice-backup');
+        }
+        if ($warning !== '') {
+            $job->warnings[] = $warning;
+            RestoreLog::add($job, RestoreLog::WARNING, $warning, array('file' => $name, 'recorded' => $record['level']));
+        }
         return true;
     }
 

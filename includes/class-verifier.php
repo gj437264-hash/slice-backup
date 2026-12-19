@@ -291,6 +291,96 @@ final class Verifier {
     }
 
     /* ------------------------------------------------------------------ */
+    /* Verifying a bundle that is already stored (WP-CLI)                  */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * Verifies a stored bundle from start to finish in one call and updates its stored result.
+     * Meant for WP-CLI, where there is no request time limit. An encrypted bundle is decrypted
+     * to a temporary file (deleted afterwards), so it needs free disk space for one plain copy.
+     *
+     * @return array{level: string, checks: array<string, string>, messages: string[], skipped: int}
+     * @throws \InvalidArgumentException When the name is invalid or an encrypted bundle has no passphrase.
+     * @throws \RuntimeException When the bundle does not exist.
+     */
+    public static function verifyStored(string $bundle, string $passphrase = ''): array {
+        $path      = Storage::path($bundle);
+        $encrypted = Crypto::isEncryptedFile($path);
+        if ($encrypted && $passphrase === '') {
+            throw new \InvalidArgumentException(esc_html__('This backup is encrypted. Provide its passphrase.', 'slice-backup'));
+        }
+
+        $failed  = array();
+        $skipped = 0;
+        $digest  = '';
+        $temp    = '';
+        $hasDb   = false;
+        try {
+            $zipPath = $path;
+            if ($encrypted) {
+                $temp  = Storage::tempFile('verify', 'zip');
+                $plain = array();
+                do {
+                    $done = Crypto::decryptStep($path, $temp, $passphrase, $plain, microtime(true) + 10);
+                } while (!$done);
+                $zipPath = $temp;
+            }
+            $manifest = Storage::readManifest($zipPath);
+            $hasDb    = is_array($manifest) && !empty($manifest['components']['database']);
+
+            $zipState = array();
+            do {
+                $done = self::zipStep($zipPath, 1 + ($hasDb ? 1 : 0), $hasDb, 0, $zipState, microtime(true) + 10);
+            } while (!$done);
+            $failed  = (array) $zipState['failed'];
+            $skipped = (int) $zipState['skipped'];
+
+            $digestState = array();
+            do {
+                $done = self::digestStep($path, $digestState, microtime(true) + 10);
+            } while (!$done);
+            $digest = (string) $digestState['digest'];
+        } catch (\RuntimeException $e) {
+            $failed[] = array('code' => $encrypted ? 'encryption' : 'io_error', 'entry' => '');
+        } finally {
+            if ($temp !== '') {
+                wp_delete_file($temp);
+            }
+        }
+
+        $result = self::evaluate($failed, array('hasDb' => $hasDb, 'encrypted' => $encrypted, 'skipped' => $skipped, 'remote' => 'na'));
+        try {
+            self::writeSidecar(
+                $bundle,
+                array(
+                    'v'              => 1,
+                    'bundle'         => $bundle,
+                    'size'           => Storage::filesize($path),
+                    'digest'         => $digest !== '' ? $digest : str_repeat('0', 64),
+                    'block'          => self::BLOCK,
+                    'level'          => $result['level'],
+                    'checks'         => $result['checks'],
+                    'verified_at'    => gmdate('c'),
+                    'plugin_version' => SLICE_BACKUP_VERSION,
+                )
+            );
+        } catch (\Throwable $e) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch
+            // The result is still returned; only the stored copy is missing.
+        }
+
+        $messages = array();
+        foreach ($failed as $item) {
+            $messages[] = self::describe((string) ($item['code'] ?? ''));
+        }
+        return array(
+            'level'    => $result['level'],
+            'checks'   => $result['checks'],
+            'messages' => array_values(array_unique($messages)),
+            'skipped'  => $skipped,
+        );
+    }
+
+    /* ------------------------------------------------------------------ */
     /* Findings and levels                                                 */
     /* ------------------------------------------------------------------ */
 
@@ -520,6 +610,8 @@ final class Verifier {
             'bundle' => sanitize_file_name((string) ($run['bundle'] ?? '')),
             'level'  => in_array((string) ($run['level'] ?? ''), array_merge(self::LEVELS, array('none')), true) ? (string) $run['level'] : 'none',
             'remote' => !empty($run['remote']),
+            'ok'     => !array_key_exists('ok', $run) || !empty($run['ok']),
+            'error'  => substr(sanitize_text_field((string) ($run['error'] ?? '')), 0, 160),
         );
         $runs = get_site_option(self::OPTION_RUNS, array());
         $runs = is_array($runs) ? $runs : array();

@@ -66,6 +66,9 @@ final class CliCommand {
      * [--push-restore]
      * : With --push, restore the bundle on the other site (overwrites it).
      *
+     * [--no-verify]
+     * : Skip verifying the finished bundle (the "Verify backups" setting is used otherwise).
+     *
      * ## EXAMPLES
      *
      *     wp slice-backup export
@@ -87,6 +90,9 @@ final class CliCommand {
             'push_key'                   => (string) ($assocArgs['push'] ?? ''),
             'push_restore'               => !empty($assocArgs['push-restore']),
         );
+        if (!empty($assocArgs['no-verify'])) {
+            $options['verify'] = false; // Otherwise the "Verify backups" setting decides.
+        }
 
         if (!empty($assocArgs['components'])) {
             $chosen = array_map('trim', explode(',', (string) $assocArgs['components']));
@@ -118,6 +124,14 @@ final class CliCommand {
         }
 
         \WP_CLI::success(sprintf('Created %s (%s) in %s%s', $result['bundleFile'], $result['formattedSize'], Storage::dir(), !empty($result['uploaded']) ? ' and uploaded it to cloud storage' : ''));
+        if (isset($result['verification'])) {
+            $level = (string) $result['verification']['level'];
+            if ($level === 'failed') {
+                \WP_CLI::warning('Verification FAILED: ' . implode(' ', (array) $result['verification']['messages']));
+            } else {
+                \WP_CLI::log($level === 'verified' ? 'Verified.' : 'Verified (partial): some checks could not run.');
+            }
+        }
         foreach ($result['deletedOldBundles'] as $old) {
             \WP_CLI::log('Removed old bundle (retention setting): ' . $old);
         }
@@ -244,9 +258,59 @@ final class CliCommand {
                 'created'    => gmdate('Y-m-d H:i:s', (int) $bundle['created']),
                 'source'     => is_array($bundle['manifest']) ? $bundle['manifest']['siteurl'] : '',
                 'components' => is_array($bundle['manifest']) ? implode(',', $bundle['manifest']['components']) : '',
+                'verified'   => (string) $bundle['verification']['level'],
             );
         }
-        \WP_CLI\Utils\format_items((string) ($assocArgs['format'] ?? 'table'), $rows, array('file', 'size', 'created', 'source', 'components'));
+        \WP_CLI\Utils\format_items((string) ($assocArgs['format'] ?? 'table'), $rows, array('file', 'size', 'created', 'source', 'components', 'verified'));
+    }
+
+    /**
+     * Verifies a stored bundle: archive structure, every file against its checksum, the end of the
+     * database file, and (for encrypted bundles) the encrypted data. Updates the bundle's stored result.
+     *
+     * An encrypted bundle is decrypted to a temporary file while it is checked, so allow free disk
+     * space for one plain copy. Verification shows the file is intact; it does not test a restore.
+     *
+     * ## OPTIONS
+     *
+     * <file>
+     * : Bundle file name in the backup folder.
+     *
+     * [--passphrase=<passphrase>]
+     * : Passphrase of an encrypted bundle. Defaults to the saved passphrase.
+     *
+     * ## EXAMPLES
+     *
+     *     wp slice-backup verify my-site-full-20261220-101500-abcd1234.zip
+     *
+     * @param string[]             $args
+     * @param array<string, mixed> $assocArgs
+     */
+    public function verify(array $args, array $assocArgs): void {
+        $name = sanitize_file_name(basename((string) ($args[0] ?? '')));
+        try {
+            $passphrase = (string) ($assocArgs['passphrase'] ?? '');
+            if ($passphrase === '') {
+                $passphrase = Plugin::storedPassphrase();
+            }
+            \WP_CLI::log('Verifying ' . $name . '...');
+            $result = Verifier::verifyStored($name, $passphrase);
+        } catch (\Throwable $e) {
+            \WP_CLI::error(Plugin::errorText($e));
+            return;
+        }
+
+        foreach ($result['messages'] as $message) {
+            \WP_CLI::warning($message);
+        }
+        if ($result['level'] === 'failed') {
+            \WP_CLI::error('Verification failed. Keep this file and create a new backup.');
+            return;
+        }
+        if ($result['level'] === 'partial') {
+            \WP_CLI::warning(sprintf('Verified (partial): %d large file(s) were not read back.', $result['skipped']));
+        }
+        \WP_CLI::success($result['level'] === 'verified' ? 'Verified.' : 'Checks passed (partial).');
     }
 
     /**
