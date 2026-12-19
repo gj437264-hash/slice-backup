@@ -86,6 +86,37 @@ $slice_backup_problems = array_filter(
         </div>
     <?php endif; ?>
 
+    <?php
+    $slice_backup_health  = (array) $view['health'];
+    $slice_backup_icons   = array('ok' => 'dashicons-yes-alt', 'warn' => 'dashicons-warning', 'bad' => 'dashicons-dismiss', 'none' => 'dashicons-info-outline');
+    $slice_backup_status  = array('ok' => __('OK', 'slice-backup'), 'warn' => __('Needs attention', 'slice-backup'), 'bad' => __('Problem', 'slice-backup'));
+    $slice_backup_hstate  = isset($slice_backup_icons[$slice_backup_health['state']]) ? (string) $slice_backup_health['state'] : 'none';
+    ?>
+    <section class="slicebk-card slicebk-health slicebk-health--<?php echo esc_attr($slice_backup_hstate); ?>" id="slicebk-health" aria-labelledby="slicebk-health-title">
+        <div class="slicebk-health__head">
+            <span class="slicebk-health__icon dashicons <?php echo esc_attr($slice_backup_icons[$slice_backup_hstate]); ?>" aria-hidden="true"></span>
+            <div>
+                <h2 class="slicebk-health__title" id="slicebk-health-title"><?php echo esc_html((string) $slice_backup_health['headline']); ?></h2>
+                <p class="slicebk-health__summary"><?php echo esc_html((string) $slice_backup_health['summary']); ?></p>
+            </div>
+        </div>
+        <?php if ($slice_backup_hstate !== 'none') : ?>
+            <details class="slicebk-health__details"<?php echo $slice_backup_hstate === 'ok' ? '' : ' open'; ?>>
+                <summary><?php esc_html_e('Protection details', 'slice-backup'); ?></summary>
+                <ul class="slicebk-health__rows">
+                    <?php foreach ((array) $slice_backup_health['rows'] as $slice_backup_hrow) : ?>
+                        <?php $slice_backup_rs = isset($slice_backup_icons[$slice_backup_hrow['status']]) ? (string) $slice_backup_hrow['status'] : 'ok'; ?>
+                        <li class="slicebk-health__row slicebk-health__row--<?php echo esc_attr($slice_backup_rs); ?>">
+                            <span class="dashicons <?php echo esc_attr($slice_backup_icons[$slice_backup_rs]); ?>" aria-hidden="true"></span>
+                            <span class="slicebk-health__label"><?php echo esc_html((string) $slice_backup_hrow['label']); ?></span>
+                            <span class="slicebk-health__text"><span class="screen-reader-text"><?php echo esc_html($slice_backup_status[$slice_backup_rs] . ': '); ?></span><?php echo esc_html((string) $slice_backup_hrow['text']); ?></span>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+            </details>
+        <?php endif; ?>
+    </section>
+
     <details class="slicebk-details slicebk-card slicebk-start" id="slicebk-getting-started">
         <summary><?php esc_html_e('Getting started: what Slice Backup does', 'slice-backup'); ?></summary>
         <ul class="slicebk-start__grid">

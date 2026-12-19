@@ -69,6 +69,7 @@ require_once SLICE_BACKUP_PATH . 'includes/class-peer-error.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-peer.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-scheduler.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-retention.php';
+require_once SLICE_BACKUP_PATH . 'includes/class-health.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-notifier.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-security-sanitizer.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-recursive-search-replace.php';

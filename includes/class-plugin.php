@@ -607,6 +607,7 @@ final class Plugin {
             'checks'       => SystemCheck::run(),
             'hasReport'    => is_array(get_site_option(self::OPTION_REPORT)),
             'rollback'     => RestoreRollback::info(),
+            'health'       => Health::evaluate(Health::facts()),
         );
     }
 
