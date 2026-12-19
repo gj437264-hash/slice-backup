@@ -220,6 +220,75 @@ final class Crypto {
     }
 
     /**
+     * Decrypts and authenticates every chunk of an encrypted bundle without writing the plain
+     * data anywhere. Each plain chunk is handed to $sink. Returns true when the last chunk
+     * was read.
+     *
+     * A step stops only after a chunk whose index is a multiple of $align (or the last chunk),
+     * so a caller that hashes $align chunks at a time can resume on a clean boundary.
+     *
+     * @param array<string, mixed>               $state Resumable state, initially empty.
+     * @param callable(string, int, bool): void  $sink  Receives the plain chunk, its index and whether it is the last.
+     * @throws \RuntimeException On a wrong passphrase, tampering or truncation.
+     */
+    public static function plainStream(string $source, string $passphrase, array &$state, float $deadline, callable $sink, int $align = 1): bool {
+        self::requireAvailable();
+        $align = max(1, $align);
+
+        $in = fopen($source, 'rb'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+        if (!$in) {
+            throw new \RuntimeException(esc_html__('Could not open the encrypted bundle.', 'slice-backup'));
+        }
+        $done = false;
+        try {
+            $info = self::readHeader($in);
+            $key  = self::deriveKey($passphrase, $info['salt'], $info['iter']);
+            $size = Storage::filesize($source);
+            if (empty($state)) {
+                $state = array('offset' => (float) $info['dataStart'], 'index' => 0);
+            }
+            self::seek($in, (float) $state['offset']);
+
+            $first = true;
+            while ($first || microtime(true) < $deadline || ((int) $state['index'] % $align) !== 0) {
+                $first  = false;
+                $lenRaw = fread($in, 4); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread
+                if (!is_string($lenRaw) || strlen($lenRaw) !== 4) {
+                    throw new \RuntimeException(esc_html__('The encrypted bundle is truncated.', 'slice-backup'));
+                }
+                $len = (int) unpack('N', $lenRaw)[1];
+                if ($len > self::CHUNK + 64) {
+                    throw new \RuntimeException(esc_html__('The encrypted bundle is damaged.', 'slice-backup'));
+                }
+                $ct  = $len > 0 ? (string) fread($in, $len) : ''; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread
+                $tag = (string) fread($in, 16); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread
+                if (strlen($ct) !== $len || strlen($tag) !== 16) {
+                    throw new \RuntimeException(esc_html__('The encrypted bundle is truncated.', 'slice-backup'));
+                }
+
+                $next  = (float) $state['offset'] + 4 + $len + 16;
+                $final = $next >= $size;
+                $index = (int) $state['index'];
+                $plain = openssl_decrypt($ct, self::CIPHER, $key, OPENSSL_RAW_DATA, $info['prefix'] . pack('N', $index), $tag, $info['header'] . pack('N', $index) . ($final ? "\x01" : "\x00"));
+                if ($plain === false) {
+                    throw new \RuntimeException(esc_html__('The encrypted bundle is damaged or was modified.', 'slice-backup'));
+                }
+                $sink($plain, $index, $final);
+                $state['offset'] = $next;
+                $state['index']  = $index + 1;
+                if ($final) {
+                    $done = true;
+                    break;
+                }
+            }
+        } finally {
+            fclose($in); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+        }
+
+        return $done;
+    }
+
+    /**
      * Decrypts the manifest stored in the header (fast passphrase check).
      *
      * @return array<string, mixed>

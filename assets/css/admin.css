@@ -1539,6 +1539,40 @@
 	color: var(--slicebk-accent);
 }
 
+/* Verification result: dark text, coloured outline and icon (readable in every colour scheme). */
+.slicebk-chip--verify-verified,
+.slicebk-chip--verify-partial,
+.slicebk-chip--verify-failed {
+	color: var(--slicebk-text);
+}
+
+.slicebk-chip--verify-verified {
+	background: var(--slicebk-ok-soft);
+	box-shadow: inset 0 0 0 1px var(--slicebk-ok);
+}
+
+.slicebk-chip--verify-verified .dashicons {
+	color: var(--slicebk-ok);
+}
+
+.slicebk-chip--verify-partial {
+	background: var(--slicebk-warn-soft);
+	box-shadow: inset 0 0 0 1px var(--slicebk-warn);
+}
+
+.slicebk-chip--verify-partial .dashicons {
+	color: var(--slicebk-warn);
+}
+
+.slicebk-chip--verify-failed {
+	background: #fcf0f1;
+	box-shadow: inset 0 0 0 1px var(--slicebk-fail);
+}
+
+.slicebk-chip--verify-failed .dashicons {
+	color: var(--slicebk-fail);
+}
+
 .slicebk-chips--center {
 	justify-content: center;
 	margin: 6px 0 0;

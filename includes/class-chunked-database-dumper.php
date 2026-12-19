@@ -126,6 +126,8 @@ class ChunkedDatabaseDumper {
 
             if ($state['ti'] >= count($state['tables'])) {
                 $this->write($handle, "SET FOREIGN_KEY_CHECKS = 1;\n");
+                // End marker: lets verification prove the dump was written to the end.
+                $this->write($handle, '-- Slice Backup dump complete: tables=' . count($state['tables']) . "\n");
                 return true;
             }
             return false;

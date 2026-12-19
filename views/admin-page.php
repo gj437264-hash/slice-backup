@@ -1024,6 +1024,11 @@ $slice_backup_problems = array_filter(
                 <small class="slicebk-field__help"><?php esc_html_e('Applies to manual backups created on this site; older ones are deleted after each new backup. Scheduled backups follow the schedule\'s rotation, and backups uploaded from other sites are never deleted. 0 keeps everything.', 'slice-backup'); ?></small>
             </label>
 
+            <div class="slicebk-field">
+                <label class="slicebk-check"><input type="checkbox" name="verify_backups" value="1"<?php checked(!empty($view['settings']['verify_backups'])); ?>> <span><strong><?php esc_html_e('Verify backups after they are created', 'slice-backup'); ?></strong></span></label>
+                <small class="slicebk-field__help"><?php esc_html_e('Reads each finished backup back and checks that it is complete: the archive structure, every file against its checksum, the end of the database file, encrypted data, and the size of the cloud copy. This adds one extra read of the backup. It shows that the file is intact; it does not test a restore on this server.', 'slice-backup'); ?></small>
+            </div>
+
             <label class="slicebk-field">
                 <span class="slicebk-field__label"><?php esc_html_e('Database rows read at a time', 'slice-backup'); ?></span>
                 <input type="number" name="chunk_size" min="500" max="10000" step="100" value="<?php echo esc_attr((string) $view['settings']['chunk_size']); ?>">

@@ -156,12 +156,20 @@ class MigratorEngine {
             $steps[] = 'dump';
         }
         array_push($steps, 'scan', 'archive');
+        // Verification reads the finished archive back (before encryption) and again once it is stored.
+        $verify = array_key_exists('verify', $options) ? self::truthy($options['verify']) : !empty(Plugin::settings()['verify_backups']);
+        if ($verify) {
+            $steps[] = 'verify';
+        }
         if ($encrypt) {
             $steps[] = 'encrypt';
         }
         $steps[] = 'store';
         if ($upload) {
             $steps[] = 'upload';
+        }
+        if ($verify) {
+            $steps[] = 'verify_final';
         }
         if ($pushKey !== '') {
             $steps[] = 'push';
@@ -183,6 +191,7 @@ class MigratorEngine {
                 'encrypt'      => $encrypt,
                 'passphrase'   => $encrypt ? Crypto::seal($passphrase) : '',
                 'upload'       => $upload,
+                'verify'       => $verify,
                 'delete_local' => $upload && self::truthy($options['delete_local'] ?? false),
                 'push'         => $pushKey !== '' ? Peer::sealKey($pushKey) : '',
                 'push_restore' => $pushRestore,
@@ -706,8 +715,10 @@ class MigratorEngine {
             'dump'          => __('Exporting the database', 'slice-backup'),
             'scan'          => __('Finding files', 'slice-backup'),
             'archive'       => __('Compressing files', 'slice-backup'),
+            'verify'        => __('Verifying the backup', 'slice-backup'),
+            'verify_final'  => __('Verifying the saved backup', 'slice-backup'),
             'encrypt'       => __('Encrypting the bundle', 'slice-backup'),
-            'decrypt'       => __('Decrypting the bundle', 'slice-backup'),
+            'decrypt'      => __('Decrypting the bundle', 'slice-backup'),
             'extract'       => __('Unpacking the bundle', 'slice-backup'),
             'inspect'       => __('Checking plugins and themes', 'slice-backup'),
             'import'        => __('Importing the database', 'slice-backup'),
@@ -1264,6 +1275,9 @@ class MigratorEngine {
                 }
                 $done = $dumper->step($state, (array) $job->options['context'], $deadline);
                 self::remember($file, $state);
+                if ($done) {
+                    $job->data['dbTables'] = count($state['tables']);
+                }
                 $total = max(1, count($state['tables']));
                 self::setProgress(
                     $job,
@@ -1312,11 +1326,18 @@ class MigratorEngine {
                     sprintf(__('%1$s of %2$s files', 'slice-backup'), number_format_i18n((int) $state['added']), number_format_i18n((int) $state['total']))
                 );
                 if ($done) {
+                    $job->data['archived'] = (int) $state['added'];
                     wp_delete_file((string) $job->data['list']);
                     wp_delete_file((string) $job->data['sql']);
                     $job->data['file'] = (string) $job->data['zip'];
                 }
                 return $done;
+
+            case 'verify':
+                return self::verifyArchiveStep($job, $state, $deadline);
+
+            case 'verify_final':
+                return self::verifyStoredStep($job, $state, $deadline);
 
             case 'encrypt':
                 $source = (string) $job->data['zip'];
@@ -2296,6 +2317,201 @@ class MigratorEngine {
         return true;
     }
 
+    /**
+     * Verification, part 1: reads the finished archive back (before it is encrypted or stored).
+     * A problem found here never fails the job: the backup is kept and flagged instead.
+     *
+     * @param array<string, mixed> $state
+     */
+    private static function verifyArchiveStep(Job $job, array &$state, float $deadline): bool {
+        $archive = (string) $job->data['zip'];
+        $hasDb   = in_array('dump', $job->steps, true);
+        if (empty($state)) {
+            $state = array('phase' => 'zip', 'z' => array(), 'd' => array());
+        }
+        $label = __('Verifying the backup', 'slice-backup');
+
+        try {
+            if ($state['phase'] === 'zip') {
+                $minEntries = (int) ($job->data['archived'] ?? 0) + 1 + ($hasDb ? 1 : 0);
+                $done       = Verifier::zipStep($archive, $minEntries, $hasDb, (int) ($job->data['dbTables'] ?? 0), $state['z'], $deadline);
+                $fraction   = (int) ($state['z']['n'] ?? 0) > 0 ? (float) $state['z']['i'] / (float) $state['z']['n'] : 0.0;
+                self::setProgress($job, $label, $fraction * 0.6);
+                if (!$done) {
+                    return false;
+                }
+                $state['phase'] = 'digest';
+            }
+            $done     = Verifier::digestStep($archive, $state['d'], $deadline);
+            $total    = max(1.0, Storage::filesize($archive));
+            $fraction = (float) ($state['d']['offset'] ?? 0) / $total;
+            self::setProgress($job, $label, 0.6 + $fraction * 0.4);
+            if (!$done) {
+                return false;
+            }
+            $job->data['verify'] = array(
+                'failed'  => (array) $state['z']['failed'],
+                'skipped' => (int) $state['z']['skipped'],
+                'checked' => (int) $state['z']['checked'],
+                'digest'  => (string) $state['d']['digest'],
+                'size'    => (float) $state['d']['size'],
+            );
+        } catch (\Throwable $e) {
+            $job->data['verify'] = array(
+                'failed'  => array(array('code' => 'io_error', 'entry' => '')),
+                'skipped' => 0,
+                'checked' => 0,
+                'digest'  => '',
+                'size'    => 0.0,
+            );
+        }
+        return true;
+    }
+
+    /**
+     * Verification, part 2: after the bundle is stored (and uploaded). Encrypted bundles are
+     * decrypted in memory and compared with the archive digest from part 1; an uploaded copy
+     * must exist with the same size. Writes the result next to the bundle.
+     *
+     * @param array<string, mixed> $state
+     */
+    private static function verifyStoredStep(Job $job, array &$state, float $deadline): bool {
+        $file      = (string) $job->data['file'];
+        $name      = (string) $job->data['name'];
+        $encrypted = !empty($job->options['encrypt']);
+        $pre       = isset($job->data['verify']) && is_array($job->data['verify']) ? $job->data['verify'] : array();
+        $label     = __('Verifying the saved backup', 'slice-backup');
+        if (empty($state)) {
+            $state = array(
+                'phase'  => $encrypted ? 'plain' : 'file',
+                'p'      => array(),
+                'f'      => array(),
+                'failed' => array(),
+                'digest' => '',
+                'size'   => 0.0,
+            );
+        }
+
+        try {
+            if ($state['phase'] === 'plain') {
+                $done = false;
+                try {
+                    $done = Verifier::plainDigestStep($file, Crypto::open((string) $job->options['passphrase']), $state['p'], $deadline);
+                } catch (\RuntimeException $e) {
+                    $state['failed'][] = array('code' => 'encryption', 'entry' => '');
+                    $done              = null;
+                }
+                $total = max(1.0, Storage::filesize($file));
+                self::setProgress($job, $label, 0.5 * (float) ($state['p']['c']['offset'] ?? 0) / $total);
+                if ($done === false) {
+                    return false;
+                }
+                if ($done === true && !empty($pre['digest'])) {
+                    if (!hash_equals((string) $pre['digest'], (string) $state['p']['digest'])) {
+                        $state['failed'][] = array('code' => 'digest_mismatch', 'entry' => '');
+                    } elseif ((float) $state['p']['size'] !== (float) ($pre['size'] ?? 0)) {
+                        $state['failed'][] = array('code' => 'size_mismatch', 'entry' => '');
+                    }
+                }
+                $state['phase'] = 'file';
+            }
+
+            if ($state['phase'] === 'file') {
+                if (!$encrypted && !empty($pre['digest'])) {
+                    // The stored file is the archive that was just verified; it was only renamed.
+                    $state['digest'] = (string) $pre['digest'];
+                    $state['size']   = (float) $pre['size'];
+                    if (Storage::filesize($file) !== (float) $pre['size']) {
+                        $state['failed'][] = array('code' => 'size_mismatch', 'entry' => '');
+                    }
+                } else {
+                    $done     = Verifier::digestStep($file, $state['f'], $deadline);
+                    $total    = max(1.0, Storage::filesize($file));
+                    self::setProgress($job, $label, 0.5 + 0.5 * (float) ($state['f']['offset'] ?? 0) / $total);
+                    if (!$done) {
+                        return false;
+                    }
+                    $state['digest'] = (string) $state['f']['digest'];
+                    $state['size']   = (float) $state['f']['size'];
+                }
+                $state['phase'] = 'remote';
+            }
+        } catch (\Throwable $e) {
+            $state['failed'][] = array('code' => 'io_error', 'entry' => '');
+        }
+
+        $remote = 'na';
+        if (!empty($job->data['uploaded'])) {
+            $remote = 'skip';
+            try {
+                $found = false;
+                foreach (Cloud::listBundles() as $object) {
+                    if ((string) $object['filename'] !== $name) {
+                        continue;
+                    }
+                    $found = true;
+                    if ((float) $object['size'] === Storage::filesize($file)) {
+                        $remote = 'pass';
+                    } else {
+                        $remote            = 'fail';
+                        $state['failed'][] = array('code' => 'remote_size', 'entry' => '');
+                    }
+                    break;
+                }
+                if (!$found) {
+                    $remote            = 'fail';
+                    $state['failed'][] = array('code' => 'remote_missing', 'entry' => '');
+                }
+            } catch (\Throwable $e) {
+                $remote = 'skip'; // The listing failed; the copy could not be confirmed either way.
+            }
+        }
+
+        $failed = array_merge((array) ($pre['failed'] ?? array()), (array) $state['failed']);
+        $result = Verifier::evaluate(
+            $failed,
+            array(
+                'hasDb'     => in_array('dump', $job->steps, true),
+                'encrypted' => $encrypted,
+                'skipped'   => (int) ($pre['skipped'] ?? 0),
+                'remote'    => $remote,
+            )
+        );
+
+        $digest = preg_match('/^[a-f0-9]{64}$/', (string) $state['digest']) === 1 ? (string) $state['digest'] : str_repeat('0', 64);
+        try {
+            Verifier::writeSidecar(
+                $name,
+                array(
+                    'v'              => 1,
+                    'bundle'         => $name,
+                    'size'           => (float) Storage::filesize($file),
+                    'digest'         => $digest,
+                    'block'          => Verifier::BLOCK,
+                    'level'          => $result['level'],
+                    'checks'         => $result['checks'],
+                    'verified_at'    => gmdate('c'),
+                    'plugin_version' => SLICE_BACKUP_VERSION,
+                )
+            );
+        } catch (\Throwable $e) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch
+            // The result is still shown for this run; only the stored copy is missing.
+        }
+
+        $messages = array();
+        foreach ($failed as $item) {
+            $messages[] = Verifier::describe((string) ($item['code'] ?? ''));
+        }
+        $job->data['verification'] = array(
+            'level'    => $result['level'],
+            'checks'   => $result['checks'],
+            'messages' => array_values(array_unique($messages)),
+            'skipped'  => (int) ($pre['skipped'] ?? 0),
+        );
+        self::setProgress($job, $label, 1.0);
+        return true;
+    }
+
     private static function finalize(Job $job): void {
         switch ($job->type) {
             case 'export':
@@ -2316,6 +2532,24 @@ class MigratorEngine {
                     'remoteRestored' => !empty($job->data['remoteResult']),
                 );
 
+                $verification = isset($job->data['verification']) && is_array($job->data['verification']) ? $job->data['verification'] : null;
+                $verifyLevel  = $verification !== null ? (string) $verification['level'] : 'none';
+                if ($verification !== null) {
+                    $result['verification'] = array(
+                        'level'    => $verifyLevel,
+                        'messages' => array_map('strval', (array) $verification['messages']),
+                        'skipped'  => (int) $verification['skipped'],
+                    );
+                    if ($verifyLevel === 'failed') {
+                        $job->warnings[] = sprintf(
+                            /* translators: %s: what verification found. */
+                            __('The backup was created, but verification found a problem: %s Keep this file for now and create a new backup.', 'slice-backup'),
+                            implode(' ', $result['verification']['messages'])
+                        );
+                    }
+                }
+                Verifier::recordRun(array('origin' => $job->origin, 'bundle' => $name, 'level' => $verifyLevel, 'remote' => !empty($job->data['uploaded'])));
+
                 if ($job->origin === 'schedule') {
                     $result['deletedOldBundles'] = Retention::applySchedule();
                 } else {
@@ -2323,9 +2557,13 @@ class MigratorEngine {
                 }
 
                 if (!empty($job->options['delete_local']) && !empty($job->data['uploaded'])) {
-                    Storage::delete($name);
-                    $result['downloadUrl']  = '';
-                    $result['localDeleted'] = true;
+                    if ($verifyLevel === 'failed') {
+                        $job->warnings[] = __('The local copy was kept because verification failed.', 'slice-backup');
+                    } else {
+                        Storage::delete($name);
+                        $result['downloadUrl']  = '';
+                        $result['localDeleted'] = true;
+                    }
                 }
 
                 $job->data['result'] = $result;

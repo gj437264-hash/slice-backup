@@ -292,6 +292,7 @@ final class Storage {
                 'encrypted'     => Crypto::isEncryptedFile($path),
                 'scheduled'     => strpos($file, '-auto-') !== false,
                 'manifest'      => self::summarizeManifest(self::readManifest($path)),
+                'verification'  => Verifier::summary($file),
             );
         }
 
@@ -383,6 +384,9 @@ final class Storage {
     public static function delete(string $name): bool {
         $path = self::path($name);
         wp_delete_file($path);
+        if (!file_exists($path)) {
+            Verifier::deleteSidecar($name);
+        }
         return !file_exists($path);
     }
 
@@ -411,9 +415,10 @@ final class Storage {
             }
         }
 
-        $deleted = array();
+        $deleted  = array();
+        $verified = Verifier::newestVerified(); // Never rotate out the newest backup that passed verification.
         foreach (array_slice($own, $keep) as $file) {
-            if ($file !== $protect && self::delete($file)) {
+            if ($file !== $protect && $file !== $verified && self::delete($file)) {
                 $deleted[] = $file;
             }
         }

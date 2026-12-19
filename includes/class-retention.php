@@ -81,6 +81,8 @@ final class Retention {
         $weekly   = max(0, (int) $schedule['keep_weekly']);
         $monthly  = max(0, (int) $schedule['keep_monthly']);
         $deleted  = array();
+        // The newest backup that passed verification is never rotated out.
+        $verified = Verifier::newestVerified();
 
         $local = array();
         foreach (Storage::listBundles() as $bundle) {
@@ -89,6 +91,9 @@ final class Retention {
             }
         }
         foreach (self::gfs($local, $daily, $weekly, $monthly) as $name) {
+            if ($name === $verified) {
+                continue;
+            }
             try {
                 if (Storage::delete($name)) {
                     $deleted[] = $name;
@@ -107,6 +112,9 @@ final class Retention {
                     }
                 }
                 foreach (self::gfs($remote, $daily, $weekly, $monthly) as $name) {
+                    if ($name === $verified) {
+                        continue;
+                    }
                     Cloud::delete($name);
                     $deleted[] = 'cloud:' . $name;
                 }

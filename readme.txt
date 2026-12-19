@@ -144,6 +144,10 @@ An encrypted backup cannot be opened without its passphrase. Keep your encryptio
 
 Scheduled backups use WP-Cron, which is normally triggered by site activity. For low-traffic websites, configure a server cron job to call `wp-cron.php`, for example every 5 minutes. The System tab warns when a scheduled backup is late.
 
+= What does "Verified" mean? =
+
+After a backup is created, Slice Backup reads it back and checks that the archive is complete: its structure, every file against its stored checksum, the end of the database file, the encrypted data (decrypted in memory only), and the size of the copy in cloud storage. A backup is marked **Verified**, **Verified (partial)** when something could not be checked (for example very large files, or a cloud copy that could not be confirmed), or **Verification failed**. A failed backup is kept, not deleted, and the newest verified backup is never removed by rotation. Verification shows that the file is intact; it does not test a restore on this server. You can turn it off under Settings > General.
+
 = Where are backups stored? =
 
 Temporary backup files are stored in `wp-content/uploads/slice-backup-temp/`, inside a folder with a random name. If cloud storage is configured, copies are also stored in your configured cloud bucket or storage account.

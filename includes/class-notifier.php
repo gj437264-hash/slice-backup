@@ -32,6 +32,9 @@ final class Notifier {
             )
         );
 
+        $verifyLevel  = $success ? (string) ($result['verification']['level'] ?? 'none') : 'none';
+        $verifyFailed = $verifyLevel === 'failed';
+
         $message = $success
             ? sprintf(
                 /* translators: 1: file name, 2: size. */
@@ -47,16 +50,26 @@ final class Notifier {
 
         // Only a summary leaves the site: no download link, file list or other site details.
         $summary = array(
-            'job'       => $job->id,
-            'file'      => $success ? (string) ($result['bundleFile'] ?? '') : '',
-            'sizeBytes' => $success ? (float) ($result['sizeBytes'] ?? 0) : 0,
-            'size'      => $success ? (string) ($result['formattedSize'] ?? '') : '',
-            'encrypted' => $success && !empty($result['encrypted']),
-            'uploaded'  => $success && !empty($result['uploaded']),
-            'error'     => $job->error,
-            'warnings'  => array_values(array_map('strval', (array) $job->warnings)),
+            'job'          => $job->id,
+            'file'         => $success ? (string) ($result['bundleFile'] ?? '') : '',
+            'sizeBytes'    => $success ? (float) ($result['sizeBytes'] ?? 0) : 0,
+            'size'         => $success ? (string) ($result['formattedSize'] ?? '') : '',
+            'encrypted'    => $success && !empty($result['encrypted']),
+            'uploaded'     => $success && !empty($result['uploaded']),
+            'error'        => $job->error,
+            'warnings'     => array_values(array_map('strval', (array) $job->warnings)),
+            'verification' => $verifyLevel,
         );
-        self::send($success, $message, $summary);
+        if ($verifyFailed) {
+            // The file exists but is not trustworthy: report it like a failed backup.
+            $message = sprintf(
+                /* translators: 1: file name, 2: what verification found. */
+                __('Scheduled backup %1$s was created but FAILED verification: %2$s', 'slice-backup'),
+                (string) ($result['bundleFile'] ?? ''),
+                implode(' ', array_map('strval', (array) ($result['verification']['messages'] ?? array())))
+            );
+        }
+        self::send($success && !$verifyFailed, $message, $summary);
     }
 
     /**

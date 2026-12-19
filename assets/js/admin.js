@@ -918,6 +918,20 @@
 			if (scheduled) {
 				badges.appendChild(el('span', { className: 'slicebk-chip' }, [icon('dashicons-clock'), __('Scheduled', D)]));
 			}
+			var verification = b && b.verification;
+			if (verification && verification.level !== 'none') {
+				var verifyText = {
+					verified: __('Verified', D),
+					partial: __('Verified (partial)', D),
+					failed: __('Verification failed', D)
+				}[verification.level];
+				var verifyIcon = verification.level === 'failed' ? 'dashicons-warning' : 'dashicons-yes-alt';
+				var verifyChip = el('span', { className: 'slicebk-chip slicebk-chip--verify-' + verification.level }, [icon(verifyIcon), verifyText]);
+				if (verification.at) {
+					verifyChip.title = sprintf(__('Checked %s', D), verification.at);
+				}
+				badges.appendChild(verifyChip);
+			}
 			nameCell.appendChild(badges);
 
 			var where = el('span', { className: 'slicebk-chips' });
