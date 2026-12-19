@@ -261,7 +261,7 @@ class StreamingArchiver {
         return empty($state['queue']);
     }
 
-    private static function line(string $zipPath, string $absPath): string {
+    public static function line(string $zipPath, string $absPath): string {
         return 'F' . "\t" . $zipPath . "\t" . wp_normalize_path($absPath) . "\n";
     }
 

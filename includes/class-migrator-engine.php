@@ -161,7 +161,12 @@ class MigratorEngine {
         if ($components['db']) {
             $steps[] = 'dump';
         }
-        array_push($steps, 'scan', 'archive');
+        $steps[] = 'scan';
+        // The list of public URLs travels in the bundle so the destination can compare its addresses.
+        if ($components['db'] && (!array_key_exists('urls', $options) || self::truthy($options['urls']))) {
+            $steps[] = 'urls';
+        }
+        $steps[] = 'archive';
         // Verification reads the finished archive back (before encryption) and again once it is stored.
         $verify = array_key_exists('verify', $options) ? self::truthy($options['verify']) : !empty(Plugin::settings()['verify_backups']);
         if ($verify) {
@@ -725,6 +730,7 @@ class MigratorEngine {
         $labels = array(
             'dump'          => __('Exporting the database', 'slice-backup'),
             'scan'          => __('Finding files', 'slice-backup'),
+            'urls'          => __('Listing the site\'s public URLs', 'slice-backup'),
             'archive'       => __('Compressing files', 'slice-backup'),
             'verify'        => __('Verifying the backup', 'slice-backup'),
             'verify_final'  => __('Verifying the saved backup', 'slice-backup'),
@@ -1330,6 +1336,35 @@ class MigratorEngine {
                 if ($done) {
                     $job->data['files'] = (int) $state['files'];
                     $job->data['bytes'] = (float) $state['bytes'];
+                }
+                return $done;
+
+            case 'urls':
+                $file      = $job->workDir() . '/' . UrlInventory::FILE;
+                $inventory = new UrlInventory();
+                if (empty($state)) {
+                    $state = $inventory->begin((array) $job->options['context'], $file);
+                } else {
+                    self::rewind($file, $state);
+                }
+                $done = $inventory->step($state, $deadline);
+                self::remember($file, $state);
+                self::setProgress(
+                    $job,
+                    __('Listing the site\'s public URLs', 'slice-backup'),
+                    $done ? 1.0 : 0.5,
+                    /* translators: %s: number of URLs. */
+                    sprintf(__('%s URLs', 'slice-backup'), number_format_i18n((int) $state['count']))
+                );
+                if ($done) {
+                    // The list becomes one more file in the bundle, and the manifest says what it holds.
+                    file_put_contents((string) $job->data['list'], StreamingArchiver::line(UrlInventory::FILE, $file), FILE_APPEND); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+                    $job->data['files']                = (int) ($job->data['files'] ?? 0) + 1;
+                    $job->data['manifest']['urls']     = array(
+                        'file'      => UrlInventory::FILE,
+                        'count'     => (int) $state['count'],
+                        'truncated' => !empty($state['truncated']),
+                    );
                 }
                 return $done;
 

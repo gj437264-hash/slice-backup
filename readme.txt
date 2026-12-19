@@ -148,6 +148,10 @@ Scheduled backups use WP-Cron, which is normally triggered by site activity. For
 
 The Slice Backup screen opens with a protection summary: when the last backup succeeded and when one was last verified, when the next scheduled run is due, where the backups are stored, whether the newest backup is encrypted, the retention rules and any recent failures. It reads only what is stored on this site, so it never contacts your cloud storage when the page opens. It shows "at risk" when there is no recent verified backup, the schedule is late, or the latest attempt failed, and "needs attention" for things like having no cloud copy.
 
+= Does a backup list my site's web addresses? =
+
+Yes. Every backup that includes the database also carries a list of the site's public addresses (home page, published posts and pages of public post types, and archives of public categories and tags that have content). Drafts, private and password-protected posts and media files are not listed. The list lets a site you restore the backup onto check which old addresses still exist, and it stays inside the backup file, which is encrypted when you encrypt the backup. The list stops at 250,000 addresses on very large sites.
+
 = Can Slice Backup save a backup before an update? =
 
 Yes, under Settings > Before updates (off by default). When WordPress is about to update a plugin, a theme or core, including automatic updates, Slice Backup first saves a small recovery point: the database plus only the plugin or theme folder that is about to be replaced (core updates save the database only). To roll one item back, restore that recovery point from the Restore tab and select the database and the plugin or theme. A recovery point is made inside the update request, so it is skipped for a folder over 100 MB, the database is left out above 150 MB (the files are still saved), and it takes at most about 25 seconds. It never stops an update, and it does not replace full or scheduled backups. The newest recovery points are kept (10 by default); other backups are never deleted by this.

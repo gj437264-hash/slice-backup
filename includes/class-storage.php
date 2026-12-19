@@ -369,6 +369,7 @@ final class Storage {
             'pluginVersion' => isset($manifest['plugin_version']) ? sanitize_text_field((string) $manifest['plugin_version']) : (isset($manifest['version']) ? sanitize_text_field((string) $manifest['version']) : ''),
             'createdAt'     => isset($manifest['created_at']) ? sanitize_text_field((string) $manifest['created_at']) : '',
             'tablePrefix'   => isset($manifest['table_prefix']) ? sanitize_key((string) $manifest['table_prefix']) : '',
+            'urlCount'      => isset($manifest['urls']['count']) ? max(0, (int) $manifest['urls']['count']) : null,
             'components'    => $components,
             'isMultisite'   => !empty($multisite['is_multisite']),
             'multisiteMode' => isset($multisite['multisite_mode']) ? sanitize_key((string) $multisite['multisite_mode']) : 'entire_network',

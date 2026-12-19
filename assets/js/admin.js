@@ -1209,6 +1209,9 @@
 			rows.push(detailRow(__('Source site', D), m.siteurl));
 			rows.push(detailRow(__('Created', D), created && !isNaN(created) ? created.toLocaleString() : m.createdAt));
 			rows.push(detailRow(__('WordPress / PHP', D), (m.wpVersion || '?') + ' / ' + (m.phpVersion || '?')));
+			if (typeof m.urlCount === 'number') {
+				rows.push(detailRow(__('Public URLs listed', D), String(m.urlCount)));
+			}
 			if (m.isMultisite || m.multisiteMode === 'subsite') {
 				rows.push(detailRow(__('Multisite', D), m.multisiteMode === 'subsite'
 					? sprintf(__('Site #%d', D), m.subsiteId) + (m.standalone ? ' · ' + __('converted to standalone', D) : '')
