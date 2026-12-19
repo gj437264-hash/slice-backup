@@ -694,6 +694,12 @@ $slice_backup_problems = array_filter(
                         <?php endforeach; ?>
                     </details>
                 <?php endif; ?>
+
+                <details class="slicebk-details slicebk-card" id="slicebk-redirects">
+                    <summary><?php esc_html_e('Redirects after moving a site (optional)', 'slice-backup'); ?></summary>
+                    <p class="slicebk-muted"><?php esc_html_e('Sends visitors who use an old address to the same page on this site, with a permanent (301) redirect. It only works for requests that reach this site: an old domain that is pointed at this server, an old folder, or pages whose address changed. If the old domain stays on the old server, set the redirect up there.', 'slice-backup'); ?></p>
+                    <div id="slicebk-redirects-body"></div>
+                </details>
             </div>
         </div>
     </section>

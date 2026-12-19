@@ -37,6 +37,7 @@ final class AjaxController {
         'slice_backup_probe'         => 'probe',
         'slice_backup_download'      => 'download',
         'slice_backup_urlcheck_csv'  => 'urlCheckCsv',
+        'slice_backup_redirects'     => 'redirects',
         'slice_backup_cloud_test'    => 'cloudTest',
         'slice_backup_cloud_list'    => 'cloudList',
         'slice_backup_cloud_delete'  => 'cloudDelete',
@@ -706,6 +707,29 @@ final class AjaxController {
     public static function probe(): void {
         self::guard();
         wp_send_json_success(array('row' => SystemCheck::webAccessProbe(self::flag('force'))));
+    }
+
+    /**
+     * Changes redirect rules or the moved-address map and returns the new state. The operation is
+     * checked against a fixed list in Redirects::apply(); the rule text is validated there.
+     */
+    public static function redirects(): void {
+        self::guard();
+        try {
+            $state = Redirects::apply(
+                self::post('op'),
+                array(
+                    'host'              => self::post('host'),
+                    'prefix'            => self::post('prefix'),
+                    'id'                => self::post('id'),
+                    'active'            => self::post('active'),
+                    'include_suggested' => self::post('include_suggested'),
+                )
+            );
+            wp_send_json_success(array('state' => $state));
+        } catch (\Throwable $e) {
+            self::fail($e);
+        }
     }
 
     /**

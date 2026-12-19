@@ -223,7 +223,7 @@ final class UrlCheck {
     /**
      * The first rows of a class from the report file (for the review table).
      *
-     * @return array<int, array{c: string, t: string, i: int, p: string, n: string, r: string}>
+     * @return array<int, array{c: string, b: int, t: string, i: int, p: string, n: string, r: string}>
      */
     public static function rows(string $bundle, string $class, int $limit): array {
         $out = array();
@@ -243,6 +243,7 @@ final class UrlCheck {
             }
             $out[] = array(
                 'c' => $class,
+                'b' => max(0, (int) ($row['b'] ?? 0)),
                 't' => substr((string) ($row['t'] ?? ''), 0, 60),
                 'i' => (int) ($row['i'] ?? 0),
                 'p' => self::validPath((string) ($row['p'] ?? '')) ? (string) $row['p'] : '',

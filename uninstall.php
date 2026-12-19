@@ -26,6 +26,8 @@ $slice_backup_options = array(
     'slice_backup_runs',
     'slice_backup_preupdate_last',
     'slice_backup_urlcheck',
+    'slice_backup_redirects',
+    'slice_backup_redirect_paths',
 );
 foreach ($slice_backup_options as $slice_backup_option) {
     delete_option($slice_backup_option);

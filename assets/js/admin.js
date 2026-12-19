@@ -2083,6 +2083,136 @@
 	}
 
 	/* ------------------------------------------------------------------ */
+	/* Redirects after moving a site                                       */
+	/* ------------------------------------------------------------------ */
+
+	var Redirects = (function () {
+		var data = cfg.redirects || null;
+		var body = $('#slicebk-redirects-body');
+
+		function run(op, extra) {
+			var payload = { op: op };
+			Object.keys(extra || {}).forEach(function (key) { payload[key] = extra[key]; });
+			return request('slice_backup_redirects', payload).then(function (response) {
+				data = response.state;
+				render();
+				announce(__('Redirect settings saved.', D));
+				return true;
+			}).catch(function (error) {
+				toast(error.message, 'error');
+				return false;
+			});
+		}
+
+		function ruleLabel(rule) {
+			return rule.host + rule.prefix;
+		}
+
+		function button(label, handler, className) {
+			return el('button', { type: 'button', className: className || 'button', text: label, onClick: handler });
+		}
+
+		function rulesTable() {
+			var rows = data.rules.map(function (rule) {
+				return el('tr', {}, [
+					el('td', {}, [el('code', { text: ruleLabel(rule) })]),
+					el('td', { text: rule.active ? __('On', D) : __('Off (not applied yet)', D) }),
+					el('td', {}, [
+						button(rule.active ? __('Turn off', D) : __('Turn on', D), function () {
+							run('toggle', { id: rule.id, active: rule.active ? '0' : '1' });
+						}),
+						' ',
+						button(__('Delete', D), function () {
+							confirmDialog({
+								title: __('Delete this rule?', D),
+								message: sprintf(__('Visitors to %s will no longer be redirected.', D), ruleLabel(rule)),
+								confirmLabel: __('Delete', D),
+								danger: true
+							}).then(function (ok) {
+								if (ok) {
+									run('delete', { id: rule.id });
+								}
+							});
+						}, 'button-link slicebk-link-danger')
+					])
+				]);
+			});
+			return el('table', { className: 'widefat striped slicebk-table' }, [
+				el('thead', {}, [el('tr', {}, [
+					el('th', { text: __('Old address (this host and folder)', D) }),
+					el('th', { text: __('Status', D) }),
+					el('th', { text: __('Actions', D) })
+				])]),
+				el('tbody', {}, rows)
+			]);
+		}
+
+		function render() {
+			if (!body || !data) {
+				return;
+			}
+			body.textContent = '';
+
+			if (data.disabled) {
+				body.appendChild(el('p', { className: 'slicebk-callout slicebk-callout--warning', text: __('Redirects are switched off by SLICE_BACKUP_DISABLE_REDIRECTS in wp-config.php.', D) }));
+			}
+
+			if (data.suggestion) {
+				body.appendChild(el('p', { className: 'slicebk-callout slicebk-callout--info', text: sprintf(__('The address check found that the backup came from %s. You can redirect visitors who still use that address to this site.', D), data.suggestion.host + data.suggestion.prefix) }));
+				body.appendChild(el('p', {}, [button(__('Add this rule', D), function () { run('add_detected'); }, 'button button-primary')]));
+			}
+
+			body.appendChild(el('h3', { className: 'slicebk-subtitle', text: __('Old domain or folder', D) }));
+			if (data.rules.length) {
+				body.appendChild(rulesTable());
+				body.appendChild(el('p', { className: 'slicebk-muted slicebk-small', text: __('New rules start switched off. Check the address, then turn the rule on. An old domain is redirected only when it is pointed at this server; an old folder only where this site has no page.', D) }));
+			} else {
+				body.appendChild(el('p', { className: 'slicebk-muted', text: __('No rules yet.', D) }));
+			}
+
+			var hostInput = el('input', { type: 'text', id: 'slicebk-redirect-host', className: 'regular-text', placeholder: 'old-site.com', spellcheck: 'false', autocomplete: 'off' });
+			var prefixInput = el('input', { type: 'text', id: 'slicebk-redirect-prefix', className: 'regular-text', placeholder: '/old-folder', spellcheck: 'false', autocomplete: 'off' });
+			body.appendChild(el('div', { className: 'slicebk-url-row' }, [
+				el('label', { className: 'slicebk-field' }, [el('span', { className: 'slicebk-field__label', text: __('Old domain', D) }), hostInput]),
+				el('label', { className: 'slicebk-field' }, [el('span', { className: 'slicebk-field__label', text: __('Old folder (optional)', D) }), prefixInput])
+			]));
+			body.appendChild(el('p', {}, [button(__('Add rule', D), function () {
+				run('add', { host: hostInput.value, prefix: prefixInput.value }).then(function (saved) {
+					// Keep what was typed when the server refused the rule, so it can be corrected.
+					if (saved) {
+						hostInput.value = '';
+						prefixInput.value = '';
+					}
+				});
+			})]));
+
+			body.appendChild(el('h3', { className: 'slicebk-subtitle', text: __('Pages whose address changed', D) }));
+			var paths = data.paths;
+			if (!paths.available) {
+				body.appendChild(el('p', { className: 'slicebk-muted', text: __('This uses the address check that runs after a restore. There is no check yet.', D) }));
+				return;
+			}
+			body.appendChild(el('p', { text: sprintf(__('The last address check found %1$d addresses that now have a new address and %2$d that may match another page.', D), paths.moved, paths.suggested) }));
+			var include = el('input', { type: 'checkbox', id: 'slicebk-redirect-include' });
+			body.appendChild(el('label', { className: 'slicebk-check' }, [include, el('span', { text: __('Also include the ones that may match another page (review the list first)', D) })]));
+			body.appendChild(el('p', {}, [button(paths.count ? __('Rebuild the list', D) : __('Create redirects for these addresses', D), function () {
+				run('paths_apply', { include_suggested: include.checked ? '1' : '0' });
+			})]));
+			if (paths.count) {
+				body.appendChild(el('p', { text: sprintf(paths.active ? __('%d redirects are on.', D) : __('%d redirects are stored but switched off.', D), paths.count) }));
+				body.appendChild(el('p', {}, [
+					button(paths.active ? __('Turn off', D) : __('Turn on', D), function () { run('paths_toggle', { active: paths.active ? '0' : '1' }); }),
+					' ',
+					button(__('Remove the list', D), function () { run('paths_clear'); }, 'button-link slicebk-link-danger')
+				]));
+			}
+		}
+
+		render();
+		return { render: render };
+	}());
+
+	/* ------------------------------------------------------------------ */
 	/* Start                                                               */
 	/* ------------------------------------------------------------------ */
 

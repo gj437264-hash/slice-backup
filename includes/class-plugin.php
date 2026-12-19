@@ -39,6 +39,7 @@ final class Plugin {
 
         AjaxController::init();
         PreUpdate::init();
+        Redirects::init();
         RestController::init();
         Scheduler::init();
 
@@ -201,6 +202,7 @@ final class Plugin {
             'chunkSize'     => self::uploadChunkSize(),
             'components'    => self::components(),
             'presets'       => MigratorEngine::PRESETS,
+            'redirects'     => Redirects::state(),
             'settings'      => self::publicSettings(),
             'providers'     => Cloud::providers(),
             'cloudReady'    => Cloud::isConfigured(),
