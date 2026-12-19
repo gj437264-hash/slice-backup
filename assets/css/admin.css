@@ -2005,3 +2005,16 @@
 		grid-column: 2;
 	}
 }
+
+/* Rules to paste on the old server. */
+.slicebk-snippet {
+	margin: 8px 0 0;
+	padding: 10px 12px;
+	max-height: 260px;
+	overflow: auto;
+	border: 1px solid var(--slicebk-border);
+	border-radius: 6px;
+	background: var(--slicebk-subtle);
+	font-size: 12px;
+	white-space: pre;
+}

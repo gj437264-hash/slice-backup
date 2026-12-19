@@ -38,6 +38,8 @@ final class AjaxController {
         'slice_backup_download'      => 'download',
         'slice_backup_urlcheck_csv'  => 'urlCheckCsv',
         'slice_backup_redirects'     => 'redirects',
+        'slice_backup_redirects_test' => 'redirectsTest',
+        'slice_backup_redirect_map_csv' => 'redirectMapCsv',
         'slice_backup_cloud_test'    => 'cloudTest',
         'slice_backup_cloud_list'    => 'cloudList',
         'slice_backup_cloud_delete'  => 'cloudDelete',
@@ -730,6 +732,61 @@ final class AjaxController {
         } catch (\Throwable $e) {
             self::fail($e);
         }
+    }
+
+    /**
+     * Sends a few test requests to this site through the active redirects and returns what happened.
+     */
+    public static function redirectsTest(): void {
+        self::guard();
+        try {
+            wp_send_json_success(RedirectTools::test());
+        } catch (\Throwable $e) {
+            self::fail($e);
+        }
+    }
+
+    /**
+     * Sends the old and new addresses from the latest address check as a CSV file (for a spreadsheet or
+     * for the old server's redirect rules). Uses the download nonce because the browser opens the link.
+     */
+    public static function redirectMapCsv(): void {
+        if (!Plugin::currentUserCan()) {
+            wp_die(esc_html__('You do not have permission to download this file.', 'slice-backup'), '', array('response' => 403));
+        }
+        $nonce = isset($_GET['nonce']) ? sanitize_text_field(wp_unslash($_GET['nonce'])) : '';
+        if (!wp_verify_nonce($nonce, 'slice_backup_download')) {
+            wp_die(esc_html__('This download link has expired. Reload the page and try again.', 'slice-backup'), '', array('response' => 403));
+        }
+        $summary = UrlCheck::summary();
+        if ($summary === null || $summary['bundle'] === '') {
+            wp_die(esc_html__('There is no address report yet.', 'slice-backup'), '', array('response' => 404));
+        }
+        $bundle = (string) $summary['bundle'];
+        $rows   = array_merge(
+            UrlCheck::rows($bundle, 'moved', UrlCheck::MAX_ROWS),
+            UrlCheck::rows($bundle, 'suggested', UrlCheck::MAX_ROWS)
+        );
+        $lines = RedirectTools::mapRows($rows, (string) $summary['change']['oldBase'], (string) home_url());
+
+        nocache_headers();
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="redirect-map.csv"');
+        header('X-Content-Type-Options: nosniff');
+        $out = fopen('php://output', 'wb'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+        if (!$out) {
+            exit;
+        }
+        $safe = static function (string $cell): string {
+            // A spreadsheet runs a cell that starts with one of these as a formula.
+            return $cell !== '' && strpbrk($cell[0], "=+-@\t\r") !== false ? "'" . $cell : $cell;
+        };
+        fputcsv($out, array('old_address', 'new_address', 'match'));
+        foreach ($lines as $line) {
+            fputcsv($out, array($safe($line[0]), $safe($line[1]), $line[2]));
+        }
+        fclose($out); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+        exit;
     }
 
     /**

@@ -293,8 +293,17 @@ final class Redirects {
                 }
             }
         }
+        $home  = (string) home_url();
+        $rules = array();
+        foreach (self::rules() as $rule) {
+            // Text for the OLD server, only for a rule whose domain is not this site's own.
+            $rule['snippets'] = $rule['host'] !== self::currentHost() ? RedirectTools::snippets($rule['host'], $rule['prefix'], $home) : null;
+            $rules[]          = $rule;
+        }
         return array(
-            'rules'      => self::rules(),
+            'home'       => $home,
+            'mapCsvUrl'  => is_array($summary) && (string) $summary['bundle'] !== '' ? add_query_arg(array('action' => 'slice_backup_redirect_map_csv', 'nonce' => wp_create_nonce('slice_backup_download')), admin_url('admin-ajax.php')) : '',
+            'rules'      => $rules,
             'suggestion' => $suggest,
             'currentHost' => self::currentHost(),
             'disabled'   => self::disabledByConstant(),

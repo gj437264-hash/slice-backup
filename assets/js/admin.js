@@ -2147,6 +2147,98 @@
 			]);
 		}
 
+		function copyText(text) {
+			var done = function () { toast(__('Copied.', D)); };
+			if (navigator.clipboard && window.isSecureContext) {
+				navigator.clipboard.writeText(text).then(done).catch(function () { fallbackCopy(text); done(); });
+			} else {
+				fallbackCopy(text);
+				done();
+			}
+		}
+
+		// The recommended way: make the old domain reach this site, so the redirects can work.
+		function aliasGuide(oldHost) {
+			var newHost = data.currentHost;
+			return el('div', { className: 'slicebk-callout slicebk-callout--info' }, [el('div', {}, [
+				el('p', {}, [el('strong', { text: __('Recommended: point the old domain at this site', D) })]),
+				el('p', { text: sprintf(__('A redirect from %s only works for visitors who actually reach this site. To make that happen:', D), oldHost) }),
+				el('ol', {}, [
+					el('li', { text: sprintf(__('In your hosting control panel, add %1$s as an alias of this site (%2$s). Hosts call this an alias domain, a parked domain or a domain pointer.', D), oldHost, newHost) }),
+					el('li', { text: sprintf(__('At your domain registrar or DNS provider, point the DNS records of %1$s (the A record, the AAAA record if there is one, or a CNAME) to the same place as %2$s. Use the same values. A DNS change can take from a few minutes up to 48 hours.', D), oldHost, newHost) }),
+					el('li', { text: __('Make sure the old domain also has an HTTPS certificate on this server. Without one, visitors see a security warning before the redirect happens.', D) }),
+					el('li', { text: __('Turn the rule on below, then press "Test these redirects".', D) }),
+					el('li', { text: __('Keep the old domain registered for as long as you want old links to keep working.', D) })
+				]),
+				el('p', { className: 'slicebk-muted slicebk-small', text: __('If you are discontinuing the old domain completely, you do not need any of this. If the old domain has to stay on its old server, use the rules for the old server that are shown under each rule.', D) })
+			])]);
+		}
+
+		function snippetBlock(rule) {
+			var kinds = [['apache', 'Apache (.htaccess)'], ['nginx', 'Nginx'], ['iis', 'IIS (web.config)']];
+			var pre = el('pre', { className: 'slicebk-snippet', tabindex: '0', text: rule.snippets.apache });
+			var select = el('select', { 'aria-label': __('Server type', D), onChange: function () { pre.textContent = rule.snippets[select.value]; } },
+				kinds.map(function (k) { return el('option', { value: k[0], text: k[1] }); }));
+			return el('details', { className: 'slicebk-details slicebk-details--minor' }, [
+				el('summary', { text: sprintf(__('Rules for the old server: %s', D), ruleLabel(rule)) }),
+				el('p', { className: 'slicebk-muted slicebk-small', text: __('Use this only if the old domain stays on its own server and cannot point here. Copy it into the old server. This plugin never changes server files.', D) }),
+				el('p', {}, [select, ' ', button(__('Copy', D), function () { copyText(pre.textContent); })]),
+				pre
+			]);
+		}
+
+		var verdictText = {
+			ok: __('Redirects correctly (301)', D),
+			different: __('Redirects, but somewhere else', D),
+			none: __('No redirect', D),
+			temporary: __('Redirects, but not permanently', D),
+			error: __('Could not test', D)
+		};
+		var afterText = {
+			ok: __('The new address loads.', D),
+			notfound: __('The new address shows "not found".', D),
+			chain: __('The new address redirects again.', D),
+			loop: __('Redirect loop.', D),
+			other: ''
+		};
+
+		function testSection() {
+			var box = el('div', { id: 'slicebk-redirect-test', 'aria-live': 'polite' });
+			var run = button(__('Test these redirects', D), function () {
+				run.disabled = true;
+				box.textContent = __('Testing…', D);
+				request('slice_backup_redirects_test').then(function (response) {
+					box.textContent = '';
+					var rows = response.results.map(function (r) {
+						var result = verdictText[r.verdict] + (r.status && r.status !== '0' ? ' (' + r.status + ')' : '') + (r.error ? ': ' + r.error : '');
+						return el('tr', {}, [
+							el('td', {}, [el('code', { text: r.label })]),
+							el('td', { text: result }),
+							el('td', {}, [r.location ? el('code', { text: r.location }) : '']),
+							el('td', { text: afterText[r.after] || '' })
+						]);
+					});
+					box.appendChild(el('table', { className: 'widefat striped slicebk-table' }, [
+						el('thead', {}, [el('tr', {}, [el('th', { text: __('Address tested', D) }), el('th', { text: __('Result', D) }), el('th', { text: __('Goes to', D) }), el('th', { text: __('Then', D) })])]),
+						el('tbody', {}, rows)
+					]));
+					if (response.cut) {
+						box.appendChild(el('p', { className: 'slicebk-muted slicebk-small', text: __('The test stopped early to stay within the time limit. Run it again after fixing any problems.', D) }));
+					}
+					announce(sprintf(__('%d addresses tested.', D), response.tested));
+				}).catch(function (error) {
+					box.textContent = '';
+					toast(error.message, 'error');
+				}).then(function () { run.disabled = false; });
+			});
+			return [
+				el('h3', { className: 'slicebk-subtitle', text: __('Test these redirects', D) }),
+				el('p', { className: 'slicebk-muted slicebk-small', text: __('Sends a few requests to this site as if a visitor used the old domain, and shows where each one goes. It cannot check DNS, so a pass here does not prove the old domain reaches this server: finish the alias and DNS steps above.', D) }),
+				el('p', {}, [run]),
+				box
+			];
+		}
+
 		function render() {
 			if (!body || !data) {
 				return;
@@ -2163,8 +2255,22 @@
 			}
 
 			body.appendChild(el('h3', { className: 'slicebk-subtitle', text: __('Old domain or folder', D) }));
+			var aliasHost = data.suggestion && data.suggestion.host !== data.currentHost ? data.suggestion.host : '';
+			data.rules.forEach(function (rule) {
+				if (!aliasHost && rule.host !== data.currentHost) {
+					aliasHost = rule.host;
+				}
+			});
+			if (aliasHost) {
+				body.appendChild(aliasGuide(aliasHost));
+			}
 			if (data.rules.length) {
 				body.appendChild(rulesTable());
+				data.rules.forEach(function (rule) {
+					if (rule.snippets) {
+						body.appendChild(snippetBlock(rule));
+					}
+				});
 				body.appendChild(el('p', { className: 'slicebk-muted slicebk-small', text: __('New rules start switched off. Check the address, then turn the rule on. An old domain is redirected only when it is pointed at this server; an old folder only where this site has no page.', D) }));
 			} else {
 				body.appendChild(el('p', { className: 'slicebk-muted', text: __('No rules yet.', D) }));
@@ -2186,11 +2292,16 @@
 				});
 			})]));
 
+			testSection().forEach(function (node) { body.appendChild(node); });
+
 			body.appendChild(el('h3', { className: 'slicebk-subtitle', text: __('Pages whose address changed', D) }));
 			var paths = data.paths;
 			if (!paths.available) {
 				body.appendChild(el('p', { className: 'slicebk-muted', text: __('This uses the address check that runs after a restore. There is no check yet.', D) }));
 				return;
+			}
+			if (data.mapCsvUrl) {
+				body.appendChild(el('p', {}, [el('a', { className: 'button', href: data.mapCsvUrl, text: __('Download the redirect map (CSV)', D) })]));
 			}
 			body.appendChild(el('p', { text: sprintf(__('The last address check found %1$d addresses that now have a new address and %2$d that may match another page.', D), paths.moved, paths.suggested) }));
 			var include = el('input', { type: 'checkbox', id: 'slicebk-redirect-include' });
