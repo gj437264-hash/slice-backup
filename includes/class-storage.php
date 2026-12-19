@@ -404,8 +404,8 @@ final class Storage {
         $siteUrl = untrailingslashit((string) get_option('siteurl'));
         $own     = array();
         foreach (self::listBundles() as $bundle) {
-            if ($bundle['scheduled']) {
-                continue; // Scheduled backups follow the schedule's own retention rules.
+            if ($bundle['scheduled'] || PreUpdate::isRecoveryPoint($bundle['filename'])) {
+                continue; // Scheduled backups and recovery points follow their own retention rules.
             }
             $manifest = $bundle['manifest'];
             if ($bundle['encrypted'] && self::isOwnName($bundle['filename'])) {

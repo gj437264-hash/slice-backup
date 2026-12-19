@@ -38,7 +38,17 @@ final class Health {
         $schedule = (array) $settings['schedule'];
 
         $runs = get_site_option(Verifier::OPTION_RUNS, array());
-        $runs = is_array($runs) ? array_values(array_filter($runs, 'is_array')) : array();
+        // Recovery points taken before updates are not full backups: they never count here.
+        $runs = is_array($runs)
+            ? array_values(
+                array_filter(
+                    $runs,
+                    static function ($run): bool {
+                        return is_array($run) && ((string) ($run['origin'] ?? '')) !== 'pre_update';
+                    }
+                )
+            )
+            : array();
 
         $lastSuccess = 0;
         $lastBundle  = '';
@@ -90,6 +100,10 @@ final class Health {
             'cloudUpload'    => !empty($schedule['upload']) || !empty($settings['cloud']['auto_upload']),
             'encrypted'      => substr($lastBundle, -8) === '.slicebk',
             'haveBackup'     => $lastSuccess > 0,
+            'preUpdate'      => array(
+                'enabled' => !empty($settings['pre_update']['enabled']),
+                'last'    => PreUpdate::last(),
+            ),
             'keep'           => array(
                 'manual'  => (int) $settings['retention_count'],
                 'daily'   => (int) $schedule['keep_daily'],
@@ -112,7 +126,7 @@ final class Health {
             return $best;
         }
         foreach ((array) scandir($dir) as $file) {
-            if (!is_string($file) || !Storage::isBundleName($file) || !is_file($dir . '/' . $file)) {
+            if (!is_string($file) || !Storage::isBundleName($file) || PreUpdate::isRecoveryPoint($file) || !is_file($dir . '/' . $file)) {
                 continue;
             }
             $time = (int) filemtime($dir . '/' . $file);
@@ -235,6 +249,30 @@ final class Health {
             )
             : __('Manual backups: all are kept.', 'slice-backup');
         $row('retention', __('Retention', 'slice-backup'), 'ok', trim($text . ' ' . $manual));
+
+        // Recovery points before updates (only when turned on).
+        $pre = isset($f['preUpdate']) && is_array($f['preUpdate']) ? $f['preUpdate'] : array();
+        if (!empty($pre['enabled'])) {
+            $last  = isset($pre['last']) && is_array($pre['last']) ? $pre['last'] : null;
+            $label = __('Before updates', 'slice-backup');
+            if ($last === null) {
+                $row('recovery', $label, 'ok', __('Turned on. No update has run yet.', 'slice-backup'));
+            } elseif ($last['status'] === 'done') {
+                $row('recovery', $label, 'ok', sprintf(
+                    /* translators: 1: what was updated, 2: time span such as "3 hours ago". */
+                    __('Last recovery point: %1$s, %2$s.', 'slice-backup'),
+                    (string) $last['target'],
+                    $ago((int) $last['time'])
+                ));
+            } else {
+                $row('recovery', $label, 'warn', trim(sprintf(
+                    /* translators: 1: what was updated, 2: time span such as "3 hours ago". */
+                    __('No recovery point for %1$s, %2$s.', 'slice-backup'),
+                    (string) $last['target'],
+                    $ago((int) $last['time'])
+                ) . ' ' . (string) $last['reason']));
+            }
+        }
 
         // 7. Recent failures.
         if (!empty($f['lastRunFailed'])) {

@@ -918,6 +918,9 @@
 			if (scheduled) {
 				badges.appendChild(el('span', { className: 'slicebk-chip' }, [icon('dashicons-clock'), __('Scheduled', D)]));
 			}
+			if (row.name.indexOf('-preupdate-') !== -1) {
+				badges.appendChild(el('span', { className: 'slicebk-chip' }, [icon('dashicons-update'), __('Recovery point', D)]));
+			}
 			var verification = b && b.verification;
 			if (verification && verification.level !== 'none') {
 				var verifyText = {

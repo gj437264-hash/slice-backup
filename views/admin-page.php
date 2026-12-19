@@ -668,6 +668,7 @@ $slice_backup_problems = array_filter(
             <a href="#slicebk-set-cloud"><span class="dashicons dashicons-cloud" aria-hidden="true"></span><?php esc_html_e('Cloud storage', 'slice-backup'); ?></a>
             <a href="#slicebk-set-peer"><span class="dashicons dashicons-randomize" aria-hidden="true"></span><?php esc_html_e('Site-to-site transfer', 'slice-backup'); ?></a>
             <a href="#slicebk-set-schedule"><span class="dashicons dashicons-clock" aria-hidden="true"></span><?php esc_html_e('Scheduled backups', 'slice-backup'); ?></a>
+            <a href="#slicebk-set-preupdate"><span class="dashicons dashicons-update" aria-hidden="true"></span><?php esc_html_e('Before updates', 'slice-backup'); ?></a>
             <a href="#slicebk-set-encryption"><span class="dashicons dashicons-lock" aria-hidden="true"></span><?php esc_html_e('Encryption', 'slice-backup'); ?></a>
             <a href="#slicebk-set-general"><span class="dashicons dashicons-admin-generic" aria-hidden="true"></span><?php esc_html_e('General', 'slice-backup'); ?></a>
         </nav>
@@ -994,6 +995,51 @@ $slice_backup_problems = array_filter(
             <div class="slicebk-form-actions">
                 <button type="submit" class="button button-primary"><?php esc_html_e('Save schedule', 'slice-backup'); ?></button>
                 <button type="button" class="button" id="slicebk-schedule-now" <?php disabled(empty($slice_backup_sched['enabled'])); ?>><span class="dashicons dashicons-controls-play" aria-hidden="true"></span> <?php esc_html_e('Run scheduled backup now', 'slice-backup'); ?></button>
+            </div>
+        </form>
+
+        <!-- Before updates -->
+        <?php
+        $slice_backup_pre  = (array) $view['settings']['pre_update'];
+        $slice_backup_last = is_array($view['preUpdate']) ? $view['preUpdate'] : null;
+        ?>
+        <form class="slicebk-card slicebk-settings" id="slicebk-set-preupdate" data-section="pre_update" novalidate>
+            <h2 class="slicebk-card__title"><span class="dashicons dashicons-update" aria-hidden="true"></span><?php esc_html_e('Before updates', 'slice-backup'); ?></h2>
+            <p class="slicebk-muted"><?php esc_html_e('Save a small recovery point just before WordPress installs a plugin, theme or core update, including automatic updates. A recovery point holds the database and only the plugin or theme being replaced, so you can roll that one item back from the Restore tab.', 'slice-backup'); ?></p>
+
+            <div class="slicebk-field">
+                <label class="slicebk-check"><input type="checkbox" name="enabled" value="1"<?php checked(!empty($slice_backup_pre['enabled'])); ?>> <span><strong><?php esc_html_e('Save a recovery point before updates', 'slice-backup'); ?></strong></span></label>
+                <small class="slicebk-field__help"><?php esc_html_e('This runs inside the update request, so it is kept small: it is skipped for a plugin or theme folder over 100 MB, and the database is left out when it is over 150 MB (the files are still saved). It takes at most about 25 seconds and never stops an update. It is not a replacement for full or scheduled backups. Core updates save the database only.', 'slice-backup'); ?></small>
+            </div>
+
+            <label class="slicebk-field">
+                <span class="slicebk-field__label"><?php esc_html_e('Keep the newest recovery points', 'slice-backup'); ?></span>
+                <span class="slicebk-input-suffix">
+                    <input type="number" name="keep" min="1" max="50" step="1" value="<?php echo esc_attr((string) $slice_backup_pre['keep']); ?>">
+                    <span><?php esc_html_e('recovery points', 'slice-backup'); ?></span>
+                </span>
+                <small class="slicebk-field__help"><?php esc_html_e('Older recovery points are deleted. Other backups are never touched by this.', 'slice-backup'); ?></small>
+            </label>
+
+            <?php if ($slice_backup_last !== null) : ?>
+                <p class="slicebk-muted">
+                    <?php
+                    echo esc_html(
+                        sprintf(
+                            /* translators: 1: status (done, skipped or failed), 2: what was updated, 3: time span, 4: reason. */
+                            __('Latest: %1$s for %2$s, %3$s ago. %4$s', 'slice-backup'),
+                            (string) $slice_backup_last['status'],
+                            (string) $slice_backup_last['target'],
+                            human_time_diff((int) $slice_backup_last['time'], time()),
+                            (string) $slice_backup_last['reason']
+                        )
+                    );
+                    ?>
+                </p>
+            <?php endif; ?>
+
+            <div class="slicebk-form-actions">
+                <button type="submit" class="button button-primary"><?php esc_html_e('Save settings', 'slice-backup'); ?></button>
             </div>
         </form>
 

@@ -582,7 +582,7 @@ final class Verifier {
         $best     = '';
         $bestTime = 0;
         foreach ((array) scandir(Storage::dir()) as $file) {
-            if (!is_string($file) || !Storage::isBundleName($file) || !is_file(Storage::dir() . '/' . $file)) {
+            if (!is_string($file) || !Storage::isBundleName($file) || !is_file(Storage::dir() . '/' . $file) || PreUpdate::isRecoveryPoint($file)) { // A recovery point is not a full backup.
                 continue;
             }
             $record = self::readSidecar($file);

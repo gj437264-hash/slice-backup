@@ -134,11 +134,12 @@ class StreamingArchiver {
                 $add($uploadDir, 'uploads', 'uploads', array($storage));
             }
         }
+        // A recovery point taken before an update holds only the folders named in the context.
         if (!empty($components['themes'])) {
-            $add(get_theme_root(), 'themes', 'themes', array());
+            $add(get_theme_root(), 'themes', 'themes', self::allBut(get_theme_root(), $context['only_themes'] ?? null));
         }
         if (!empty($components['plugins'])) {
-            $add(WP_PLUGIN_DIR, 'plugins', 'plugins', array($selfDir));
+            $add(WP_PLUGIN_DIR, 'plugins', 'plugins', array_merge(array($selfDir), self::allBut(WP_PLUGIN_DIR, $context['only_plugins'] ?? null)));
         }
         if (!empty($components['mu_plugins'])) {
             $add(WPMU_PLUGIN_DIR, 'mu-plugins', 'mu_plugins', array(RestoreGuard::path(), RestoreGuard::legacyConfigPath()));
@@ -193,6 +194,29 @@ class StreamingArchiver {
             'files'    => $files,
             'bytes'    => $bytes,
         );
+    }
+
+    /**
+     * Paths directly inside $dir that are not in $keep. Used to restrict a component to a few
+     * folders. Returns nothing to exclude when $keep is not a list (the whole folder is wanted).
+     *
+     * @param mixed $keep List of entry names to keep, or null.
+     * @return string[]
+     */
+    private static function allBut(string $dir, $keep): array {
+        if (!is_array($keep)) {
+            return array();
+        }
+        $dir     = rtrim(wp_normalize_path($dir), '/');
+        $wanted  = array_map('strval', $keep);
+        $exclude = array();
+        foreach ((array) @scandir($dir) as $entry) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+            if (!is_string($entry) || $entry === '.' || $entry === '..' || in_array($entry, $wanted, true)) {
+                continue;
+            }
+            $exclude[] = $dir . '/' . $entry;
+        }
+        return $exclude;
     }
 
     /**

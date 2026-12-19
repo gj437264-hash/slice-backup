@@ -38,6 +38,7 @@ final class Plugin {
         add_filter((is_multisite() ? 'network_admin_' : '') . 'plugin_action_links_' . $basename, array(__CLASS__, 'actionLinks'));
 
         AjaxController::init();
+        PreUpdate::init();
         RestController::init();
         Scheduler::init();
 
@@ -313,6 +314,10 @@ final class Plugin {
                 'dropbox_refresh_sealed' => '',
                 'dropbox_account'        => '',
             ),
+            'pre_update'      => array(
+                'enabled' => false,
+                'keep'    => 10,
+            ),
             'peer'            => array(
                 'receive_enabled' => false,
                 'key_id'          => '',
@@ -349,7 +354,7 @@ final class Plugin {
         $defaults = self::defaults();
 
         $s = array_merge($defaults, $saved);
-        foreach (array('encryption', 'cloud', 'schedule', 'peer') as $group) {
+        foreach (array('encryption', 'cloud', 'schedule', 'peer', 'pre_update') as $group) {
             $s[$group] = array_merge($defaults[$group], isset($saved[$group]) && is_array($saved[$group]) ? $saved[$group] : array());
         }
 
@@ -395,6 +400,11 @@ final class Plugin {
                     }
                     $s['encryption']['passphrase_sealed'] = Crypto::seal($passphrase);
                 }
+                break;
+
+            case 'pre_update':
+                $s['pre_update']['enabled'] = $bool('enabled');
+                $s['pre_update']['keep']    = max(1, min(50, absint($input['keep'] ?? 10)));
                 break;
 
             case 'cloud':
@@ -608,6 +618,7 @@ final class Plugin {
             'hasReport'    => is_array(get_site_option(self::OPTION_REPORT)),
             'rollback'     => RestoreRollback::info(),
             'health'       => Health::evaluate(Health::facts()),
+            'preUpdate'    => PreUpdate::last(),
         );
     }
 

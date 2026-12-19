@@ -150,6 +150,12 @@ class MigratorEngine {
             'exclude_revisions'          => self::truthy($options['exclude_revisions'] ?? false),
             'exclude_transients'         => self::truthy($options['exclude_transients'] ?? false),
         );
+        // Restricts the plugins/themes component to a few folders (recovery points taken before an update).
+        foreach (array('only_plugins', 'only_themes') as $only) {
+            if (isset($options[$only]) && is_array($options[$only])) {
+                $context[$only] = self::folderNames($options[$only]);
+            }
+        }
 
         $steps = array();
         if ($components['db']) {
@@ -201,7 +207,8 @@ class MigratorEngine {
             $origin
         );
 
-        $name = Storage::newBundleName(self::fileLabel($components, $context), $origin === 'schedule');
+        $label = substr(sanitize_key((string) ($options['file_label'] ?? '')), 0, 60);
+        $name  = Storage::newBundleName($label !== '' ? $label : self::fileLabel($components, $context), $origin === 'schedule');
         if ($encrypt) {
             $name = substr($name, 0, -4) . '.slicebk';
         }
@@ -2613,7 +2620,7 @@ class MigratorEngine {
 
                 if ($job->origin === 'schedule') {
                     $result['deletedOldBundles'] = Retention::applySchedule();
-                } else {
+                } elseif ($job->origin !== 'pre_update') { // A recovery point is rotated by PreUpdate::prune(), not by the manual-backup rule.
                     $result['deletedOldBundles'] = Storage::applyRetention((int) Plugin::settings()['retention_count'], $name);
                 }
 
@@ -2719,6 +2726,23 @@ class MigratorEngine {
     /* ------------------------------------------------------------------ */
     /* Helpers                                                             */
     /* ------------------------------------------------------------------ */
+
+    /**
+     * Keeps only plain folder or file names (no paths, no "..").
+     *
+     * @param array<int, mixed> $names
+     * @return string[]
+     */
+    private static function folderNames(array $names): array {
+        $clean = array();
+        foreach ($names as $name) {
+            $name = (string) $name;
+            if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/', $name) === 1 && strpos($name, '..') === false) {
+                $clean[$name] = $name;
+            }
+        }
+        return array_values($clean);
+    }
 
     /**
      * @param array<string, bool>  $components
