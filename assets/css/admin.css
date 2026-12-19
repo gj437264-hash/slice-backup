@@ -2005,3 +2005,56 @@
 		grid-column: 2;
 	}
 }
+
+/* Basic / Advanced: a button that opens the technical options on the Back up and Restore tabs. */
+.slicebk-adv {
+	margin-top: 16px;
+	padding-top: 12px;
+	border-top: 1px solid var(--slicebk-border);
+}
+
+.slicebk-adv--inline {
+	margin-top: 12px;
+}
+
+.slicebk-adv__toggle.button-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.slicebk-adv__toggle .dashicons {
+	transition: transform 0.15s ease;
+}
+
+.slicebk-adv__toggle[aria-expanded="true"] .dashicons {
+	transform: rotate(90deg);
+}
+
+.slicebk-adv__hint {
+	margin: 4px 0 0;
+}
+
+.slicebk-adv__body {
+	margin-top: 12px;
+}
+
+.slicebk-adv__section {
+	margin-top: 16px;
+}
+
+[dir="rtl"] .slicebk-adv__toggle .dashicons {
+	transform: scaleX(-1);
+}
+
+[dir="rtl"] .slicebk-adv__toggle[aria-expanded="true"] .dashicons {
+	transform: scaleX(-1) rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.slicebk-adv__toggle .dashicons {
+		transition: none;
+	}
+}

@@ -39,6 +39,24 @@ $slice_backup_presets    = array(
         'icon'  => 'dashicons-admin-settings',
     ),
 );
+// Plain-language backup types shown in the Basic view. They only tick the same component boxes the Advanced view uses.
+$slice_backup_basic_presets = array(
+    'full'       => array(
+        'title' => __('Everything', 'slice-backup'),
+        'desc'  => __('Your pages, posts and settings, plus media, plugins and themes. The best choice if you are not sure.', 'slice-backup'),
+        'icon'  => 'dashicons-admin-site-alt3',
+    ),
+    'db_only'    => array(
+        'title' => __('Content and settings only', 'slice-backup'),
+        'desc'  => __('Pages, posts and settings, without any files. Quick to make.', 'slice-backup'),
+        'icon'  => 'dashicons-database',
+    ),
+    'files_only' => array(
+        'title' => __('Files only', 'slice-backup'),
+        'desc'  => __('Media, plugins and themes, without the database.', 'slice-backup'),
+        'icon'  => 'dashicons-media-archive',
+    ),
+);
 $slice_backup_tabs = array(
     'export'   => array(__('Back up', 'slice-backup'), 'dashicons-upload'),
     'backups'  => array(__('Saved backups', 'slice-backup'), 'dashicons-portfolio'),
@@ -216,9 +234,39 @@ $slice_backup_problems = array_filter(
                     <fieldset class="slicebk-fieldset">
                     <legend class="screen-reader-text"><?php esc_html_e('Backup type', 'slice-backup'); ?></legend>
                     <div class="slicebk-presets">
-                        <?php foreach ($slice_backup_presets as $slice_backup_key => $slice_backup_preset) : ?>
+                        <?php foreach ($slice_backup_basic_presets as $slice_backup_key => $slice_backup_preset) : ?>
                             <label class="slicebk-preset">
                                 <input type="radio" name="export_type" value="<?php echo esc_attr($slice_backup_key); ?>" <?php checked($slice_backup_key, 'full'); ?>>
+                                <span class="slicebk-preset__body">
+                                    <span class="dashicons <?php echo esc_attr($slice_backup_preset['icon']); ?>" aria-hidden="true"></span>
+                                    <strong><?php echo esc_html($slice_backup_preset['title']); ?></strong>
+                                    <small><?php echo esc_html($slice_backup_preset['desc']); ?></small>
+                                </span>
+                            </label>
+                        <?php endforeach; ?>
+                    </div>
+                    </fieldset>
+
+                    <p class="slicebk-callout slicebk-callout--info slicebk-small" id="slicebk-export-basic-note" aria-live="polite" hidden></p>
+
+                    <div class="slicebk-adv">
+                        <button type="button" class="button-link slicebk-adv__toggle" data-adv="export" aria-expanded="false" aria-controls="slicebk-adv-export">
+                            <span class="dashicons dashicons-arrow-right-alt2" aria-hidden="true"></span>
+                            <?php esc_html_e('Advanced options', 'slice-backup'); ?>
+                        </button>
+                        <p class="slicebk-muted slicebk-small slicebk-adv__hint"><?php esc_html_e('Encryption, cloud storage, sending to another site, choosing exactly what is included, and more backup types.', 'slice-backup'); ?></p>
+                        <div class="slicebk-adv__body" id="slicebk-adv-export" hidden>
+
+                    <h3 class="slicebk-subtitle"><?php esc_html_e('More backup types', 'slice-backup'); ?></h3>
+                    <fieldset class="slicebk-fieldset">
+                    <legend class="screen-reader-text"><?php esc_html_e('More backup types', 'slice-backup'); ?></legend>
+                    <div class="slicebk-presets">
+                        <?php foreach ($slice_backup_presets as $slice_backup_key => $slice_backup_preset) : ?>
+                            <?php if (isset($slice_backup_basic_presets[$slice_backup_key])) : ?>
+                                <?php continue; ?>
+                            <?php endif; ?>
+                            <label class="slicebk-preset">
+                                <input type="radio" name="export_type" value="<?php echo esc_attr($slice_backup_key); ?>">
                                 <span class="slicebk-preset__body">
                                     <span class="dashicons <?php echo esc_attr($slice_backup_preset['icon']); ?>" aria-hidden="true"></span>
                                     <strong><?php echo esc_html($slice_backup_preset['title']); ?></strong>
@@ -258,10 +306,9 @@ $slice_backup_problems = array_filter(
                             <label class="slicebk-check"><input type="checkbox" name="exclude_transients" value="1" checked> <span><strong><?php esc_html_e('Skip temporary cached data', 'slice-backup'); ?></strong><small><?php esc_html_e('Safe: WordPress rebuilds this cache automatically.', 'slice-backup'); ?></small></span></label>
                         </div>
                     </details>
-                </div>
 
-                <div class="slicebk-card">
-                    <h2 class="slicebk-card__title"><span class="slicebk-step">2</span><?php esc_html_e('Protect and store (optional)', 'slice-backup'); ?></h2>
+                    <div class="slicebk-adv__section">
+                    <h3 class="slicebk-subtitle"><?php esc_html_e('Protect and store (optional)', 'slice-backup'); ?></h3>
                     <div class="slicebk-stack">
                         <label class="slicebk-check slicebk-check--boxed">
                             <input type="checkbox" name="encrypt" value="1" id="slicebk-export-encrypt" <?php checked(!empty($view['settings']['encryption']['by_default'])); ?> <?php disabled(!$view['cryptoReady']); ?>>
@@ -331,12 +378,15 @@ $slice_backup_problems = array_filter(
                             </label>
                         </div>
                     </div>
+                    </div><!-- .slicebk-adv__section -->
+                        </div><!-- #slicebk-adv-export -->
+                    </div><!-- .slicebk-adv -->
                 </div>
             </div>
 
             <aside class="slicebk-layout__side">
                 <div class="slicebk-card slicebk-summary">
-                    <h2 class="slicebk-card__title"><span class="slicebk-step">3</span><?php esc_html_e('Review and start', 'slice-backup'); ?></h2>
+                    <h2 class="slicebk-card__title"><span class="slicebk-step">2</span><?php esc_html_e('Review and start', 'slice-backup'); ?></h2>
                     <ul class="slicebk-summary__list" id="slicebk-export-summary"></ul>
                     <p class="slicebk-summary__size" aria-live="polite">
                         <span><?php esc_html_e('Estimated size (before compression)', 'slice-backup'); ?></span>
@@ -385,12 +435,20 @@ $slice_backup_problems = array_filter(
 
                 <div class="slicebk-card">
                     <h2 class="slicebk-card__title"><span class="slicebk-step">1</span><?php esc_html_e('Choose a backup', 'slice-backup'); ?></h2>
-                    <div class="slicebk-segmented" role="group" aria-label="<?php esc_attr_e('Where the backup comes from', 'slice-backup'); ?>">
+                    <div class="slicebk-segmented" id="slicebk-source-switch" role="group" aria-label="<?php esc_attr_e('Where the backup comes from', 'slice-backup'); ?>">
                         <button type="button" class="is-active" data-source="upload" aria-pressed="true"><?php esc_html_e('Upload a file', 'slice-backup'); ?></button>
                         <button type="button" data-source="saved" aria-pressed="false"><?php esc_html_e('Use a saved backup', 'slice-backup'); ?></button>
-                        <button type="button" data-source="cloud" aria-pressed="false"><?php esc_html_e('From cloud storage', 'slice-backup'); ?></button>
-                        <button type="button" data-source="link" aria-pressed="false"><?php esc_html_e('From a link', 'slice-backup'); ?></button>
-                        <button type="button" data-source="peer" aria-pressed="false"><?php esc_html_e('From another site', 'slice-backup'); ?></button>
+                        <button type="button" class="slicebk-adv-only" data-source="cloud" aria-pressed="false" hidden><?php esc_html_e('From cloud storage', 'slice-backup'); ?></button>
+                        <button type="button" class="slicebk-adv-only" data-source="link" aria-pressed="false" hidden><?php esc_html_e('From a link', 'slice-backup'); ?></button>
+                        <button type="button" class="slicebk-adv-only" data-source="peer" aria-pressed="false" hidden><?php esc_html_e('From another site', 'slice-backup'); ?></button>
+                    </div>
+
+                    <div class="slicebk-adv slicebk-adv--inline">
+                        <button type="button" class="button-link slicebk-adv__toggle" data-adv="import" aria-expanded="false" aria-controls="slicebk-source-switch slicebk-restore-adv">
+                            <span class="dashicons dashicons-arrow-right-alt2" aria-hidden="true"></span>
+                            <?php esc_html_e('Advanced options', 'slice-backup'); ?>
+                        </button>
+                        <p class="slicebk-muted slicebk-small slicebk-adv__hint"><?php esc_html_e('Restore from cloud storage, a link or another site, change the site addresses, or choose exactly which parts to restore.', 'slice-backup'); ?></p>
                     </div>
 
                     <div id="slicebk-source-link" hidden>
@@ -489,8 +547,9 @@ $slice_backup_problems = array_filter(
                 </div>
 
                 <form id="slicebk-restore-form" novalidate hidden>
+                    <div id="slicebk-restore-adv" class="slicebk-adv-only" hidden>
                     <div class="slicebk-card">
-                        <h2 class="slicebk-card__title"><span class="slicebk-step">2</span><?php esc_html_e('Addresses', 'slice-backup'); ?></h2>
+                        <h2 class="slicebk-card__title"><?php esc_html_e('Addresses', 'slice-backup'); ?></h2>
                         <p class="slicebk-muted"><?php esc_html_e('Links in the database that point to the old address are changed to the new one. Both are filled in from the backup and this site; change them only if they are wrong.', 'slice-backup'); ?></p>
                         <details class="slicebk-details slicebk-details--minor">
                             <summary><?php esc_html_e('Technical details', 'slice-backup'); ?></summary>
@@ -523,7 +582,7 @@ $slice_backup_problems = array_filter(
                     </div>
 
                     <div class="slicebk-card">
-                        <h2 class="slicebk-card__title"><span class="slicebk-step">3</span><?php esc_html_e('What to restore', 'slice-backup'); ?></h2>
+                        <h2 class="slicebk-card__title"><?php esc_html_e('What to restore', 'slice-backup'); ?></h2>
                         <fieldset class="slicebk-fieldset">
                         <legend class="screen-reader-text"><?php esc_html_e('Parts to restore', 'slice-backup'); ?></legend>
                         <div class="slicebk-components slicebk-components--compact">
@@ -557,9 +616,11 @@ $slice_backup_problems = array_filter(
                             </span>
                         </label>
                     </div>
+                    </div><!-- #slicebk-restore-adv -->
 
                     <div class="slicebk-card slicebk-card--danger">
-                        <h2 class="slicebk-card__title"><span class="slicebk-step">4</span><?php esc_html_e('Restore', 'slice-backup'); ?></h2>
+                        <h2 class="slicebk-card__title"><span class="slicebk-step">2</span><?php esc_html_e('Restore', 'slice-backup'); ?></h2>
+                        <p class="slicebk-callout slicebk-callout--info slicebk-small" id="slicebk-restore-basic-note"></p>
                         <ul class="slicebk-list">
                             <li><?php esc_html_e('The database, plugins and themes can be undone for 7 days with "Undo this restore". Media, must-use plugins, translations, WordPress core and server config files are copied straight into place and cannot be undone, so back up this site first if you may need them.', 'slice-backup'); ?></li>
                             <li><?php esc_html_e('Restoring the database replaces all users. Afterwards, log in with an account from the backup.', 'slice-backup'); ?></li>
