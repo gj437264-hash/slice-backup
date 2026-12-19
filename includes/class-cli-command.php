@@ -314,6 +314,52 @@ final class CliCommand {
     }
 
     /**
+     * Compares the web addresses listed in a stored bundle with this site: which still exist,
+     * which have a new address, which may match something else, which are gone. Writes the
+     * report shown under "Address check" on the Restore tab. Nothing is changed or redirected.
+     *
+     * ## OPTIONS
+     *
+     * <file>
+     * : Bundle file name in the backup folder.
+     *
+     * [--passphrase=<passphrase>]
+     * : Passphrase of an encrypted bundle. Defaults to the saved passphrase.
+     *
+     * ## EXAMPLES
+     *
+     *     wp slice-backup url-check my-site-full-20261220-101500-abcd1234.zip
+     *
+     * @subcommand url-check
+     *
+     * @param string[]             $args
+     * @param array<string, mixed> $assocArgs
+     */
+    public function url_check(array $args, array $assocArgs): void {
+        $name = sanitize_file_name(basename((string) ($args[0] ?? '')));
+        try {
+            $passphrase = (string) ($assocArgs['passphrase'] ?? '');
+            if ($passphrase === '') {
+                $passphrase = Plugin::storedPassphrase();
+            }
+            \WP_CLI::log('Checking ' . $name . '...');
+            $summary = UrlCheck::runStored($name, $passphrase);
+        } catch (\Throwable $e) {
+            \WP_CLI::error(Plugin::errorText($e));
+            return;
+        }
+        $c = $summary['counts'];
+        \WP_CLI::log(sprintf('%d addresses compared: %d unchanged, %d with a new address, %d to review, %d not found.', $c['total'], $c['same'], $c['moved'], $c['suggested'], $c['unresolved']));
+        if (!empty($summary['change']['codes'])) {
+            \WP_CLI::log(sprintf('Site address changed (%s): %s to %s', implode(', ', $summary['change']['codes']), $summary['change']['oldBase'], $summary['change']['newBase']));
+        }
+        if (!empty($summary['truncated']) || !empty($summary['listCut'])) {
+            \WP_CLI::warning('The list was cut because the site has a very large number of addresses.');
+        }
+        \WP_CLI::success('Report saved. Open Slice Backup > Restore > Address check to review it.');
+    }
+
+    /**
      * Deletes a stored bundle.
      *
      * ## OPTIONS

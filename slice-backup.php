@@ -76,6 +76,8 @@ require_once SLICE_BACKUP_PATH . 'includes/class-recursive-search-replace.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-compatibility-inspector.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-chunked-database-dumper.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-streaming-archiver.php';
+require_once SLICE_BACKUP_PATH . 'includes/class-url-inventory.php';
+require_once SLICE_BACKUP_PATH . 'includes/class-url-check.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-migrator-engine.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-pre-update.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-system-check.php';

@@ -607,6 +607,93 @@ $slice_backup_problems = array_filter(
                         <div id="slicebk-last-report-body"><p class="slicebk-muted"><?php esc_html_e('Loading…', 'slice-backup'); ?></p></div>
                     </details>
                 <?php endif; ?>
+
+                <?php
+                $slice_backup_uc = is_array($view['urlCheck']) ? $view['urlCheck'] : null;
+                if ($slice_backup_uc !== null) :
+                    $slice_backup_cn  = (array) $slice_backup_uc['counts'];
+                    $slice_backup_cd  = array(
+                        'scheme' => __('the protocol (http/https)', 'slice-backup'),
+                        'host'   => __('the domain', 'slice-backup'),
+                        'www'    => __('the www prefix', 'slice-backup'),
+                        'port'   => __('the port', 'slice-backup'),
+                        'path'   => __('the folder the site lives in', 'slice-backup'),
+                    );
+                    $slice_backup_cc  = array();
+                    foreach ((array) $slice_backup_uc['change']['codes'] as $slice_backup_code) {
+                        $slice_backup_cc[] = $slice_backup_cd[$slice_backup_code];
+                    }
+                    $slice_backup_sets = array(
+                        'moved'      => __('Have a new address', 'slice-backup'),
+                        'suggested'  => __('May match something else (review)', 'slice-backup'),
+                        'unresolved' => __('Not found on this site', 'slice-backup'),
+                    );
+                    ?>
+                    <details class="slicebk-details slicebk-card" id="slicebk-url-check" open>
+                        <summary><?php esc_html_e('Address check: the backup\'s web addresses compared with this site', 'slice-backup'); ?></summary>
+                        <p>
+                            <?php
+                            echo esc_html(
+                                sprintf(
+                                    /* translators: 1: addresses compared, 2: same, 3: new address, 4: review, 5: not found. */
+                                    __('%1$s addresses from the backup were compared: %2$s unchanged, %3$s with a new address, %4$s to review, %5$s not found.', 'slice-backup'),
+                                    number_format_i18n((int) $slice_backup_cn['total']),
+                                    number_format_i18n((int) $slice_backup_cn['same']),
+                                    number_format_i18n((int) $slice_backup_cn['moved']),
+                                    number_format_i18n((int) $slice_backup_cn['suggested']),
+                                    number_format_i18n((int) $slice_backup_cn['unresolved'])
+                                )
+                            );
+                            ?>
+                        </p>
+                        <?php if (!empty($slice_backup_cc)) : ?>
+                            <p class="slicebk-muted">
+                                <?php
+                                echo esc_html(
+                                    sprintf(
+                                        /* translators: 1: old address, 2: new address, 3: what changed. */
+                                        __('The site moved from %1$s to %2$s (changed: %3$s).', 'slice-backup'),
+                                        (string) $slice_backup_uc['change']['oldBase'],
+                                        (string) $slice_backup_uc['change']['newBase'],
+                                        implode(', ', $slice_backup_cc)
+                                    )
+                                );
+                                ?>
+                            </p>
+                        <?php endif; ?>
+                        <?php if (!empty($slice_backup_uc['truncated']) || !empty($slice_backup_uc['listCut'])) : ?>
+                            <p class="slicebk-muted"><?php esc_html_e('The list was cut because the site has a very large number of addresses, so some may not have been checked or listed.', 'slice-backup'); ?></p>
+                        <?php endif; ?>
+                        <p>
+                            <a class="button" href="<?php echo esc_url(add_query_arg(array('action' => 'slice_backup_urlcheck_csv', 'nonce' => wp_create_nonce('slice_backup_download')), admin_url('admin-ajax.php'))); ?>"><span class="dashicons dashicons-download" aria-hidden="true"></span> <?php esc_html_e('Download the full list (CSV)', 'slice-backup'); ?></a>
+                        </p>
+                        <?php foreach ($slice_backup_sets as $slice_backup_class => $slice_backup_title) : ?>
+                            <?php $slice_backup_list = UrlCheck::rows((string) $slice_backup_uc['bundle'], $slice_backup_class, 50); ?>
+                            <?php if (!empty($slice_backup_list)) : ?>
+                                <h3 class="slicebk-subtitle"><?php echo esc_html($slice_backup_title . ' (' . number_format_i18n((int) $slice_backup_cn[$slice_backup_class]) . ')'); ?></h3>
+                                <table class="widefat striped slicebk-table">
+                                    <thead><tr>
+                                        <th><?php esc_html_e('Type', 'slice-backup'); ?></th>
+                                        <th><?php esc_html_e('Old address', 'slice-backup'); ?></th>
+                                        <th><?php esc_html_e('Address now', 'slice-backup'); ?></th>
+                                    </tr></thead>
+                                    <tbody>
+                                        <?php foreach ($slice_backup_list as $slice_backup_row) : ?>
+                                            <tr>
+                                                <td><?php echo esc_html($slice_backup_row['t']); ?></td>
+                                                <td><code><?php echo esc_html($slice_backup_row['p']); ?></code></td>
+                                                <td><?php echo $slice_backup_row['n'] !== '' ? '<code>' . esc_html($slice_backup_row['n']) . '</code>' : esc_html($slice_backup_row['r']); ?></td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                                <?php if (count($slice_backup_list) < (int) $slice_backup_cn[$slice_backup_class]) : ?>
+                                    <p class="slicebk-muted"><?php esc_html_e('Only the first 50 are shown here. The CSV has the full list.', 'slice-backup'); ?></p>
+                                <?php endif; ?>
+                            <?php endif; ?>
+                        <?php endforeach; ?>
+                    </details>
+                <?php endif; ?>
             </div>
         </div>
     </section>

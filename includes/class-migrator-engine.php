@@ -277,7 +277,12 @@ class MigratorEngine {
         }
         // The import, address update and plugin/theme copies go to a staging area; the live
         // site is untouched until "swap" puts everything in place at once.
-        array_push($steps, 'extract', 'inspect', 'import', 'replace', 'files', 'swap', 'shield', 'finalize');
+        array_push($steps, 'extract', 'inspect', 'import', 'replace', 'files', 'swap', 'shield');
+        // Compares the backup's URL list with the restored site (a later request, so the restored settings are live).
+        if ($want['db']) {
+            $steps[] = 'urlcheck';
+        }
+        $steps[] = 'finalize';
 
         Storage::cleanupStale();
         Job::cleanupOld();
@@ -743,6 +748,7 @@ class MigratorEngine {
             'replace'       => __('Updating addresses in the database', 'slice-backup'),
             'files'         => __('Copying files into place', 'slice-backup'),
             'swap'          => __('Switching the site over to the restored version', 'slice-backup'),
+            'urlcheck'      => __('Checking the old addresses against this site', 'slice-backup'),
             'shield'        => __('Protecting the site from incompatible code', 'slice-backup'),
             'upload'        => __('Uploading to cloud storage', 'slice-backup'),
             'download'      => __('Downloading from cloud storage', 'slice-backup'),
@@ -1566,6 +1572,9 @@ class MigratorEngine {
                 throw new \RuntimeException(esc_html__('The downloaded file is not a valid Slice Backup bundle (it may be damaged, or the link did not point at a bundle). Nothing was imported.', 'slice-backup'));
 
             /* Restore ----------------------------------------------------- */
+            case 'urlcheck':
+                return self::urlCheckStep($job, $state, $deadline);
+
             case 'verify_bundle':
                 return self::verifyBeforeRestoreStep($job, $state, $deadline);
 
@@ -2570,6 +2579,71 @@ class MigratorEngine {
             'skipped'  => (int) ($pre['skipped'] ?? 0),
         );
         self::setProgress($job, $label, 1.0);
+        return true;
+    }
+
+    /**
+     * Restore, last working step: compares the backup's URL list with the restored site. A problem
+     * here never fails the restore; it only means there is no address report.
+     *
+     * @param array<string, mixed> $state
+     */
+    private static function urlCheckStep(Job $job, array &$state, float $deadline): bool {
+        $list = (string) $job->data['extract'] . '/' . UrlInventory::FILE;
+        if (empty($job->data['dbRestored']) || !is_file($list)) {
+            return true; // No database restored, or a backup from before the URL list existed.
+        }
+        $name  = (string) $job->options['filename'];
+        $label = __('Checking the old addresses against this site', 'slice-backup');
+
+        try {
+            $check    = new UrlCheck();
+            $manifest = (array) $job->data['manifest'];
+            if (empty($state)) {
+                // The database was swapped in during an earlier request: drop cached options and
+                // rebuild the rewrite rules' view so permalinks reflect the restored settings.
+                wp_cache_flush();
+                global $wp_rewrite;
+                if (is_object($wp_rewrite)) {
+                    $wp_rewrite->init();
+                }
+                $state = $check->begin($list, UrlCheck::reportPath($name), $manifest);
+            } else {
+                self::rewind((string) $state['report'], $state);
+            }
+            $done = $check->step($state, $deadline);
+            self::remember((string) $state['report'], $state);
+            $total = max(1.0, (float) $state['size']);
+            self::setProgress(
+                $job,
+                $label,
+                (float) $state['offset'] / $total,
+                /* translators: %s: number of addresses checked. */
+                sprintf(__('%s checked', 'slice-backup'), number_format_i18n((int) $state['counts']['total']))
+            );
+            if (!$done) {
+                return false;
+            }
+            UrlCheck::finish($state, $name, !empty($manifest['urls']['truncated']));
+            $counts = (array) $state['counts'];
+            $needs  = (int) $counts['moved'] + (int) $counts['suggested'] + (int) $counts['unresolved'];
+            if ($needs > 0) {
+                $job->data['summary']['notes'][] = sprintf(
+                    /* translators: 1: addresses checked, 2: moved, 3: need review, 4: not found. */
+                    __('Address check: %1$s listed addresses were compared with this site. %2$s have a new address, %3$s may match something else, and %4$s were not found. See "Address check" on the Restore tab.', 'slice-backup'),
+                    number_format_i18n((int) $counts['total']),
+                    number_format_i18n((int) $counts['moved']),
+                    number_format_i18n((int) $counts['suggested']),
+                    number_format_i18n((int) $counts['unresolved'])
+                );
+            }
+        } catch (\Throwable $e) {
+            $job->warnings[] = sprintf(
+                /* translators: %s: error message. */
+                __('The address check could not finish: %s', 'slice-backup'),
+                Plugin::errorText($e)
+            );
+        }
         return true;
     }
 

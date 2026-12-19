@@ -619,6 +619,7 @@ final class Plugin {
             'rollback'     => RestoreRollback::info(),
             'health'       => Health::evaluate(Health::facts()),
             'preUpdate'    => PreUpdate::last(),
+            'urlCheck'     => UrlCheck::summary(),
         );
     }
 

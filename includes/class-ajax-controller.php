@@ -36,6 +36,7 @@ final class AjaxController {
         'slice_backup_report'        => 'lastReport',
         'slice_backup_probe'         => 'probe',
         'slice_backup_download'      => 'download',
+        'slice_backup_urlcheck_csv'  => 'urlCheckCsv',
         'slice_backup_cloud_test'    => 'cloudTest',
         'slice_backup_cloud_list'    => 'cloudList',
         'slice_backup_cloud_delete'  => 'cloudDelete',
@@ -705,6 +706,46 @@ final class AjaxController {
     public static function probe(): void {
         self::guard();
         wp_send_json_success(array('row' => SystemCheck::webAccessProbe(self::flag('force'))));
+    }
+
+    /**
+     * Sends the latest address check as a CSV file. Uses the download nonce because the link is
+     * opened by the browser. The report is whichever check is stored, never a name from the request.
+     */
+    public static function urlCheckCsv(): void {
+        if (!Plugin::currentUserCan()) {
+            wp_die(esc_html__('You do not have permission to download this report.', 'slice-backup'), '', array('response' => 403));
+        }
+        $nonce = isset($_GET['nonce']) ? sanitize_text_field(wp_unslash($_GET['nonce'])) : '';
+        if (!wp_verify_nonce($nonce, 'slice_backup_download')) {
+            wp_die(esc_html__('This download link has expired. Reload the page and try again.', 'slice-backup'), '', array('response' => 403));
+        }
+        $summary = UrlCheck::summary();
+        if ($summary === null || $summary['bundle'] === '') {
+            wp_die(esc_html__('There is no address report yet.', 'slice-backup'), '', array('response' => 404));
+        }
+
+        nocache_headers();
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="address-check.csv"');
+        header('X-Content-Type-Options: nosniff');
+        $out = fopen('php://output', 'wb'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+        if (!$out) {
+            exit;
+        }
+        $safe = static function (string $cell): string {
+            // A spreadsheet runs a cell that starts with one of these as a formula.
+            return $cell !== '' && strpbrk($cell[0], "=+-@\t\r") !== false ? "'" . $cell : $cell;
+        };
+        fputcsv($out, array('status', 'type', 'id', 'old_path', 'new_path', 'note'));
+        $labels = array('moved' => 'moved', 'suggested' => 'suggested (review)', 'unresolved' => 'not found');
+        foreach ($labels as $class => $label) {
+            foreach (UrlCheck::rows((string) $summary['bundle'], $class, UrlCheck::MAX_ROWS) as $row) {
+                fputcsv($out, array($label, $safe($row['t']), (string) $row['i'], $safe($row['p']), $safe($row['n']), $safe($row['r'])));
+            }
+        }
+        fclose($out); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+        exit;
     }
 
     /**

@@ -387,6 +387,7 @@ final class Storage {
         wp_delete_file($path);
         if (!file_exists($path)) {
             Verifier::deleteSidecar($name);
+            UrlCheck::deleteReport($name);
         }
         return !file_exists($path);
     }
