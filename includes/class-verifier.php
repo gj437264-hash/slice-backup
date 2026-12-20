@@ -85,7 +85,7 @@ final class Verifier {
                 if ($state['n'] < $minEntries) {
                     self::fail($state, 'entry_count', '');
                 }
-                $json     = $zip->getFromName('bundle.json');
+                $json     = self::manifestText($zip);
                 $manifest = is_string($json) ? json_decode($json, true) : null;
                 if (!is_array($manifest) || ($manifest['format'] ?? '') !== 'slice-backup-v1') {
                     self::fail($state, 'manifest', 'bundle.json');
@@ -446,6 +446,23 @@ final class Verifier {
      * @param array<string, mixed>                           $context hasDb, encrypted, skipped, remote ('pass', 'fail', 'skip' or 'na').
      * @return array{level: string, checks: array<string, string>}
      */
+    /** The most bytes of bundle.json that are read: a real one is a few kilobytes. */
+    public const MAX_MANIFEST_BYTES = 262144;
+
+    /**
+     * The text of bundle.json inside an archive, or null when it is missing or larger than
+     * MAX_MANIFEST_BYTES. A crafted file must not be able to make every later request decode
+     * megabytes of JSON.
+     */
+    public static function manifestText(\ZipArchive $zip): ?string {
+        $stat = $zip->statName('bundle.json');
+        if (!is_array($stat) || (int) $stat['size'] > self::MAX_MANIFEST_BYTES) {
+            return null;
+        }
+        $text = $zip->getFromName('bundle.json', self::MAX_MANIFEST_BYTES);
+        return is_string($text) ? $text : null;
+    }
+
     public static function evaluate(array $failed, array $context): array {
         $checks = array(
             'structure'  => 'pass',

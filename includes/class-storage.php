@@ -69,9 +69,10 @@ final class Storage {
                     ))
                 );
             }
+            self::markVault($root, basename($dir));
             self::protectDirectory($dir);
 
-            // Two requests can create a folder at the same moment: everyone uses the first by name.
+            // Two requests can create a folder at the same moment: everyone uses the first marked one by name.
             $segment = self::findVault($root);
             if ($root . '/' . $segment !== $dir) {
                 self::removeDirectory($dir);
@@ -96,18 +97,63 @@ final class Storage {
         return wp_normalize_path(trailingslashit((string) $uploads['basedir']) . self::DIR_NAME);
     }
 
+    /** Marker file inside the storage folder (see vaultMarker()). */
+    private const VAULT_MARKER = '.vault';
+
+    /**
+     * What the marker file of the storage folder $name must contain: a keyed hash of its name.
+     * Only this site can write it, so a folder that arrives from outside (for example inside a
+     * restored bundle's uploads) can never be taken for the storage folder.
+     */
+    private static function vaultMarker(string $name): string {
+        return hash_hmac('sha256', 'slice-backup-vault|' . $name, wp_salt('auth'));
+    }
+
+    private static function markVault(string $root, string $name): void {
+        file_put_contents($root . '/' . $name . '/' . self::VAULT_MARKER, self::vaultMarker($name)); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Writes a small marker file into this plugin's own folder.
+    }
+
+    private static function isMarkedVault(string $root, string $name): bool {
+        $file = $root . '/' . $name . '/' . self::VAULT_MARKER;
+        if (!is_file($file) || (int) filesize($file) > 128) {
+            return false;
+        }
+        return hash_equals(self::vaultMarker($name), trim((string) file_get_contents($file))); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reads a small marker file this plugin wrote.
+    }
+
     /**
      * Name of the random folder inside $root, or an empty string when there is none yet.
+     *
+     * Only a folder carrying this site's marker counts. A folder without one is a storage folder made
+     * by an earlier version: it is adopted (and marked) only when it is the single candidate, so a
+     * second folder that appeared from outside is never chosen; with several unmarked folders and no
+     * marked one, nothing is guessed.
+     *
+     * @throws \RuntimeException When the storage folder cannot be told apart from other folders.
      */
     private static function findVault(string $root): string {
         $found = array();
         foreach ((array) scandir($root) as $entry) {
-            if (is_string($entry) && preg_match('/^[a-f0-9]{32}$/', $entry) === 1 && is_dir($root . '/' . $entry)) {
+            if (is_string($entry) && preg_match('/^[a-f0-9]{32}$/', $entry) === 1 && is_dir($root . '/' . $entry) && !is_link($root . '/' . $entry)) {
                 $found[] = $entry;
             }
         }
         sort($found);
-        return $found[0] ?? '';
+        foreach ($found as $entry) {
+            if (self::isMarkedVault($root, $entry)) {
+                return $entry;
+            }
+        }
+        if (count($found) === 1) {
+            self::markVault($root, $found[0]); // Made by an earlier version, or the site's keys changed: adopt it.
+            return $found[0];
+        }
+        if ($found !== array()) {
+            throw new \RuntimeException(
+                esc_html__('The backup folder could not be identified because more than one candidate exists. Remove the extra folders inside wp-content/uploads/slice-backup-temp, keeping the one that holds your backups.', 'slice-backup')
+            );
+        }
+        return '';
     }
 
     /**
@@ -319,7 +365,7 @@ final class Storage {
         if ($zip->open($path) !== true) {
             return null;
         }
-        $json = $zip->getFromName('bundle.json');
+        $json = Verifier::manifestText($zip);
         $zip->close();
 
         if (!is_string($json)) {

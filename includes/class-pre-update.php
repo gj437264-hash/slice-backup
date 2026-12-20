@@ -166,7 +166,13 @@ final class PreUpdate {
         }
 
         $settings = Plugin::settings();
-        $options  = array(
+        if (!empty($settings['encryption']['by_default']) && Plugin::storedPassphrase() === '') {
+            // Backups are meant to be encrypted but the passphrase cannot be read (the site's keys changed, or it
+            // was removed): a recovery point would be written unencrypted. Make none, and say why.
+            self::note('skipped', __('Encryption is on for backups but its passphrase cannot be read, so no recovery point was made. Save the passphrase again under Settings > Encryption.', 'slice-backup'), '', $label);
+            return;
+        }
+        $options = array(
             'include_db'         => $withDb,
             'include_plugins'    => $target['type'] === 'plugin',
             'include_themes'     => $target['type'] === 'theme',

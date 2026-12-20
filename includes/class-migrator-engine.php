@@ -1478,7 +1478,14 @@ class MigratorEngine {
                 return $done;
 
             case 'store':
-                $final = Storage::dir() . '/' . $job->data['name'];
+                // The name and the source are set by this plugin's own earlier steps; check them anyway, so
+                // a job file that was not written by this plugin cannot move a file anywhere on the server.
+                $storeName = (string) ($job->data['name'] ?? '');
+                $storeFrom = wp_normalize_path((string) ($job->data['file'] ?? ''));
+                if (!Storage::isBundleName($storeName) || strpos($storeFrom, wp_normalize_path($job->workDir()) . '/') !== 0 || strpos($storeFrom, '..') !== false) {
+                    throw new \RuntimeException(esc_html__('The finished bundle has an unexpected name or location, so it was not saved.', 'slice-backup'));
+                }
+                $final = Storage::dir() . '/' . $storeName;
                 if (!@rename((string) $job->data['file'], $final)) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.rename_rename
                     throw new \RuntimeException(esc_html__('Could not move the finished bundle into the backup folder.', 'slice-backup'));
                 }
@@ -1668,6 +1675,10 @@ class MigratorEngine {
                 if ($done) {
                     $job->data['summary']['skippedEntries'] = (array) $state['skipped'];
                     $manifestFile = $job->data['extract'] . '/bundle.json';
+                    if (is_file($manifestFile) && filesize($manifestFile) > Verifier::MAX_MANIFEST_BYTES) {
+                        // The details file is kept in the job's state and read on every request: a huge one is not a real bundle.
+                        throw new \RuntimeException(esc_html__('The backup details file (bundle.json) in this bundle is far larger than it should be, so the restore was stopped. Nothing on the live site was changed.', 'slice-backup'));
+                    }
                     $manifest     = is_file($manifestFile) ? json_decode((string) file_get_contents($manifestFile), true) : null; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
                     $job->data['manifest'] = is_array($manifest) ? $manifest : array();
                     if ((string) $job->data['zip'] !== Storage::dir() . '/' . $job->options['filename']) {
@@ -1911,7 +1922,7 @@ class MigratorEngine {
                         $state['errorSamples'][] = substr($error, 0, 300);
                     }
                     if ($state['errors'] <= 100) {
-                        RestoreLog::add($job, RestoreLog::WARNING, __('A database statement failed and was skipped; the import continued.', 'slice-backup'), array('error' => substr($error, 0, 300), 'statement' => substr($sql, 0, 160)));
+                        RestoreLog::add($job, RestoreLog::WARNING, __('A database statement failed and was skipped; the import continued.', 'slice-backup'), array('error' => preg_replace("/'[^']*'/", "'...'", substr($error, 0, 300)), 'statement' => substr((string) preg_replace('/\s+/', ' ', substr($sql, 0, 60)), 0, 40)));
                     }
                 }
             }
@@ -2230,6 +2241,12 @@ class MigratorEngine {
                     continue;
                 }
                 if (!empty($item['top']) && $key === 'mu_plugins' && in_array($name, array(RestoreGuard::FILE, RestoreGuard::CONFIG_FILE), true)) {
+                    continue;
+                }
+                // This plugin's own storage folder (backups, job state, restore logs) is never taken from a
+                // bundle: a bundle that carried one could replace this site's job state and have the
+                // plugin run it. A bundle made by this plugin never contains it (the export leaves it out).
+                if (!empty($item['top']) && $key === 'uploads' && strcasecmp($name, Storage::DIR_NAME) === 0) {
                     continue;
                 }
                 // The staging folder's own deny rules and index files are not part of the
@@ -3082,6 +3099,14 @@ class MigratorEngine {
                 continue;
             }
             if (!preg_match(StreamingArchiver::ROOT_FILES_PATTERN, $file)) {
+                continue;
+            }
+            if (ImportGuard::blocksRootConfig($file, $sourceDir . '/' . $file)) {
+                $notes[] = sprintf(
+                    /* translators: %s: file name. */
+                    __('%s in the bundle was not applied, because it sends files to a script handler, changes PHP settings or passes requests to another address. Copy the lines you need by hand.', 'slice-backup'),
+                    $file
+                );
                 continue;
             }
             if (@copy($sourceDir . '/' . $file, trailingslashit($targetDir) . $file)) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged

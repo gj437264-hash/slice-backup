@@ -540,9 +540,19 @@ class ChunkedDatabaseDumper {
         // This plugin's own options (settings with the sealed cloud secrets, the transfer key, job state)
         // belong to this site and are never put in a bundle.
         if ($role === 'options') {
-            $filters[] = $wpdb->prepare('option_name NOT LIKE %s', $wpdb->esc_like('slice_backup_') . '%');
+            $filters[] = $wpdb->prepare(
+                'option_name NOT LIKE %s AND option_name NOT LIKE %s AND option_name NOT LIKE %s',
+                $wpdb->esc_like('slice_backup_') . '%',
+                $wpdb->esc_like('_transient_slice_backup_') . '%',
+                $wpdb->esc_like('_transient_timeout_slice_backup_') . '%'
+            );
         } elseif ($role === 'sitemeta') {
-            $filters[] = $wpdb->prepare('meta_key NOT LIKE %s', $wpdb->esc_like('slice_backup_') . '%');
+            $filters[] = $wpdb->prepare(
+                'meta_key NOT LIKE %s AND meta_key NOT LIKE %s AND meta_key NOT LIKE %s',
+                $wpdb->esc_like('slice_backup_') . '%',
+                $wpdb->esc_like('_site_transient_slice_backup_') . '%',
+                $wpdb->esc_like('_site_transient_timeout_slice_backup_') . '%'
+            );
         }
         if ($role === 'options' && !empty($options['exclude_transients'])) {
             $filters[] = $wpdb->prepare(

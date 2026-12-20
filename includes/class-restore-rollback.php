@@ -93,7 +93,7 @@ final class RestoreRollback {
             }
             $live = wp_normalize_path($folder['live']);
             $name = basename($live);
-            if (!in_array(dirname($live), $roots, true) || preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*$/', $name) !== 1) {
+            if (!in_array(dirname($live), $roots, true) || !self::isFolderName($name)) {
                 return false;
             }
             if (!empty($folder['old'])) {
@@ -116,6 +116,14 @@ final class RestoreRollback {
             }
         }
         return true;
+    }
+
+    /**
+     * A single folder name: no path separators, no control characters, not "." or ".." and not
+     * hidden. Spaces and non-ASCII letters are fine (plugin folders have them).
+     */
+    private static function isFolderName(string $name): bool {
+        return $name !== '' && $name !== '.' && $name !== '..' && $name[0] !== '.' && preg_match('/[\/\\\\\x00-\x1F\x7F]/', $name) !== 1;
     }
 
     /**

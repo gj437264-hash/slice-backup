@@ -49,7 +49,7 @@ final class ImportGuard {
         // PASSWORD, no GLOBAL, no user variables.
         if (preg_match('/^SET\s/i', $sql) === 1) {
             return preg_match(
-                '/^SET\s+(?:NAMES\s+[a-z0-9_]+(?:\s+COLLATE\s+[a-z0-9_]+)?|(?:FOREIGN_KEY_CHECKS|UNIQUE_CHECKS)\s*=\s*[01]|SQL_MODE\s*=\s*\'[A-Z_,]*\'|time_zone\s*=\s*\'[-+0-9:]+\')\s*;\s*$/i',
+                '/^SET\s+(?:NAMES\s+[a-z0-9_]+(?:\s+COLLATE\s+[a-z0-9_]+)?|(?:FOREIGN_KEY_CHECKS|UNIQUE_CHECKS)\s*=\s*[01]|SQL_MODE\s*=\s*\'(?:NO_AUTO_VALUE_ON_ZERO)?\'|time_zone\s*=\s*\'[-+0-9:]+\')\s*;\s*$/i',
                 $sql
             ) === 1;
         }
@@ -63,19 +63,81 @@ final class ImportGuard {
             return self::staged($m[1], $stagePrefix) && self::createIsSelfContained($sql, $stagePrefix);
         }
 
-        // Columns are backticked names, so the header ends at VALUES and the (large) rows
-        // are never scanned. An INSERT can only write the table it names.
+        // Columns are backticked names, so the header ends at VALUES. An INSERT can only write the
+        // table it names, and its values must be data: see valuesAreData().
         if (preg_match('/^INSERT INTO `([^`]+)`(?:\s*\((?:\s*`[^`]+`\s*,?)+\))?\s*VALUES\b/', $sql, $m) === 1) {
-            return self::staged($m[1], $stagePrefix);
+            return self::staged($m[1], $stagePrefix) && self::valuesAreData($sql);
         }
 
         // "UPDATE `t` SET": a single table straight after UPDATE, so no JOIN, no table list,
         // no alias that could name a second table.
         if (preg_match('/^UPDATE `([^`]+)`\s+SET\s/', $sql, $m) === 1) {
-            return self::staged($m[1], $stagePrefix);
+            return self::staged($m[1], $stagePrefix) && self::valuesAreData($sql);
         }
 
         return false;
+    }
+
+    /**
+     * Whether the values of an INSERT or UPDATE are data: no sub-query that could read a live table
+     * (its result would end up in a staged row, and so on the site), and none of the functions that
+     * read a file, stall the server or take a lock.
+     *
+     * Most statements contain none of these words anywhere, which one fast scan settles. Only a
+     * statement that does (a post that talks about SELECT) is looked at again with the quoted text
+     * and the quoted names taken out. A statement that cannot be read that way is refused.
+     */
+    private static function valuesAreData(string $sql): bool {
+        $words = 'select|sleep|benchmark|load_file|union|outfile|dumpfile|get_lock|release_lock|master_pos_wait';
+        if (preg_match('/' . $words . '/i', $sql) === 0) {
+            return true; // 0 = no match; false (an engine limit) falls through to the careful check.
+        }
+        $plain = self::withoutLiterals($sql);
+        if ($plain === null) {
+            return false;
+        }
+        $plain = preg_replace('/`[^`]*+`/', '', $plain);
+        if (!is_string($plain)) {
+            return false;
+        }
+        return preg_match('/\b(?:' . $words . ')\b/i', $plain) !== 1;
+    }
+
+    /**
+     * The statement with every single-quoted text replaced by '' (a backslash escapes the next
+     * character, a doubled quote is a quote). Walks the text with strpos/strcspn instead of a regular
+     * expression, so a multi-megabyte row costs no more than its length. Null when a quote is not closed.
+     */
+    private static function withoutLiterals(string $sql): ?string {
+        $out = '';
+        $len = strlen($sql);
+        $pos = 0;
+        while ($pos < $len) {
+            $quote = strpos($sql, "'", $pos);
+            if ($quote === false) {
+                return $out . substr($sql, $pos);
+            }
+            $out .= substr($sql, $pos, $quote - $pos) . "''";
+            $i    = $quote + 1;
+            while (true) {
+                $i += strcspn($sql, "\\'", $i);
+                if ($i >= $len) {
+                    return null;
+                }
+                if ($sql[$i] === '\\') {
+                    $i += 2;
+                    continue;
+                }
+                if (($sql[$i + 1] ?? '') === "'") {
+                    $i += 2; // A doubled quote inside the text.
+                    continue;
+                }
+                $i++;
+                break;
+            }
+            $pos = $i;
+        }
+        return $out;
     }
 
     /**
@@ -122,8 +184,10 @@ final class ImportGuard {
         }
         $lower = strtolower($name);
 
+        // WordPress's own translation files are PHP: "<?php return array(...);" made of text and numbers only.
+        // From a bundle one is copied only when it really is that, never when it holds code.
         if ($component === 'languages' && substr($lower, -9) === '.l10n.php') {
-            return false;
+            return !self::isDataOnlyPhp($path);
         }
         // The "Silence is golden" index.php that WordPress and many plugins put in a folder: a comment only, no code.
         if ($lower === 'index.php' && self::isSilentIndex($path)) {
@@ -136,22 +200,156 @@ final class ImportGuard {
             return true;
         }
         if ($lower === '.htaccess' || $lower === 'web.config') {
-            $size = is_file($path) ? (int) filesize($path) : 0;
-            if ($size > 65536) {
-                return true;
-            }
-            $text = $size > 0 ? (string) file_get_contents($path) : ''; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reads a small file unpacked from the bundle.
-            return preg_match('/AddHandler|SetHandler|AddType|AddOutputFilter|php_value|php_flag|php_admin|auto_(?:prepend|append)_file|ExecCGI|RemoveHandler|Action\s|RewriteRule[^\n]*\.php|<handlers|fastCgi|scriptProcessor|<add\s[^>]*path/i', $text) === 1;
+            $text = self::smallText($path, 65536);
+            return $text === null || !($lower === '.htaccess' ? self::isProtectionHtaccess($text) : self::isProtectionWebConfig($text));
         }
         return false;
     }
 
+    /**
+     * Whether a server config file from the bundle's root folder (".htaccess", "web.config") must not
+     * be copied. A site's own file holds rewrite rules, so unlike a media folder's file it cannot be
+     * limited to "deny" lines; what is refused is anything that hands files to a script handler or
+     * another content type, changes PHP settings, or proxies to another address.
+     */
+    public static function blocksRootConfig(string $name, string $path): bool {
+        $lower = strtolower($name);
+        if ($lower !== '.htaccess' && $lower !== 'web.config') {
+            return false;
+        }
+        $text = self::smallText($path, 262144);
+        if ($text === null) {
+            return true;
+        }
+        if ($lower === '.htaccess') {
+            return preg_match('/^\s*(?:AddHandler|SetHandler|AddType|ForceType|AddOutputFilter|AddInputFilter|SetOutputFilter|SetInputFilter|RemoveHandler|RemoveType|Action|Script|ScriptAlias|php_value|php_flag|php_admin_value|php_admin_flag|auto_prepend_file|auto_append_file|Options\s[^\n]*\+?ExecCGI|SetEnvIf|PassEnv|ProxyPass|ProxyPassMatch|ProxyRemote|LoadModule)\b/im', $text) === 1
+                || preg_match('/\bRewrite(?:Rule|Cond)\b[^\n]*\[[^\]\n]*\b(?:T|H|P|proxy|type|handler)\b/i', $text) === 1;
+        }
+        return preg_match('/<(?:handlers|fastCgi|httpRuntime|system\.web|isapiFilters|modules|globalModules|httpProtocol)\b|scriptProcessor|<add\s[^>]*(?:path|type|scriptProcessor)=/i', $text) === 1;
+    }
+
+    /**
+     * The file's text when it is a regular file no bigger than $max bytes, otherwise null.
+     */
+    private static function smallText(string $path, int $max): ?string {
+        if (!is_file($path) || is_link($path)) {
+            return null;
+        }
+        $size = (int) filesize($path);
+        if ($size > $max) {
+            return null;
+        }
+        return $size > 0 ? (string) file_get_contents($path) : ''; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reads a small file unpacked from the bundle.
+    }
+
+    /**
+     * An .htaccess that only protects a folder: comments, blank lines and these lines, nothing else
+     * (an allow-list: a directive nobody thought of is refused, not let through).
+     */
+    private static function isProtectionHtaccess(string $text): bool {
+        foreach (preg_split('/\r\n|\r|\n/', $text) ?: array() as $line) {
+            $line = trim((string) $line);
+            if ($line === '' || $line[0] === '#') {
+                continue;
+            }
+            $ok = preg_match(
+                '~^(?:</?IfModule\b[^>\n]*>|</?Files(?:Match)?\b[^>\n]*>|Require\s+(?:all\s+denied|all\s+granted|ip\s+[0-9a-fA-F:./ ]+)|Order\s+(?:deny,\s*allow|allow,\s*deny)|(?:Deny|Allow)\s+from\s+(?:all|[0-9a-fA-F:./]+)|Options(?:\s+-[A-Za-z]+)+|IndexIgnore\s+\*)$~i',
+                $line
+            );
+            if ($ok !== 1) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * A web.config that only protects a folder: the one this plugin writes (white space aside).
+     */
+    private static function isProtectionWebConfig(string $text): bool {
+        $known = '<?xmlversion="1.0"encoding="UTF-8"?><configuration><system.webServer><security><requestFiltering><fileExtensionsallowUnlisted="false"/></requestFiltering></security></system.webServer></configuration>';
+        return preg_replace('/\s+/', '', $text) === $known;
+    }
+
+    /**
+     * Whether a PHP file is only data: "<?php return array(...);" built from text, numbers, true, false
+     * and null. Decided with the tokenizer; without it, nothing is accepted.
+     */
+    private static function isDataOnlyPhp(string $path): bool {
+        $text = self::smallText($path, 8388608);
+        if ($text === null || !function_exists('token_get_all')) {
+            return false;
+        }
+        $returned = false;
+        foreach (token_get_all($text) as $token) {
+            if (!is_array($token)) {
+                if (strpos('[](),;-', $token) === false) {
+                    return false;
+                }
+                continue;
+            }
+            $id = $token[0];
+            if ($id === T_RETURN) {
+                if ($returned) {
+                    return false;
+                }
+                $returned = true;
+                continue;
+            }
+            if (in_array($id, array(T_OPEN_TAG, T_WHITESPACE, T_COMMENT, T_DOC_COMMENT, T_ARRAY, T_CONSTANT_ENCAPSED_STRING, T_LNUMBER, T_DNUMBER, T_DOUBLE_ARROW), true)) {
+                continue;
+            }
+            if ($id === T_STRING && in_array(strtolower((string) $token[1]), array('true', 'false', 'null'), true)) {
+                continue;
+            }
+            return false;
+        }
+        return $returned;
+    }
+
+    /**
+     * Whether a file is the "Silence is golden" stub: PHP comments and nothing else.
+     *
+     * Decided with PHP's own tokenizer, not a regular expression. A "//" comment ends at "?>" in
+     * PHP, so a pattern that lets a comment run to the end of the line also accepts a second PHP
+     * block after a "?>" on the same line. Here only the open tag, comments and white space are
+     * allowed; a closing tag may follow only if nothing but white space comes after it.
+     */
     private static function isSilentIndex(string $path): bool {
         if (!is_file($path) || (int) filesize($path) > 512) {
             return false;
         }
         $text = (string) file_get_contents($path); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reads a tiny file unpacked from the bundle.
-        return preg_match('~^\xEF?\xBB?\xBF?<\?php\s*(?:(?://|#)[^\r\n]*\s*|/\*(?:(?!\*/).)*\*/\s*)*(?:\?>\s*)?$~s', $text) === 1;
+        if (strncmp($text, "\xEF\xBB\xBF", 3) === 0) {
+            $text = substr($text, 3); // UTF-8 byte order mark.
+        }
+        if (!function_exists('token_get_all')) {
+            // No tokenizer on this server: accept only the exact stubs WordPress and plugins write.
+            $plain = trim(str_replace("\r\n", "\n", $text));
+            return in_array($plain, array('<?php // Silence is golden.', "<?php\n// Silence is golden."), true);
+        }
+
+        $closed = false;
+        foreach (token_get_all($text) as $token) {
+            $id    = is_array($token) ? $token[0] : null;
+            $value = is_array($token) ? (string) $token[1] : (string) $token;
+            if ($closed) {
+                // After the closing tag only white space may follow (it is tokenized as inline HTML).
+                if ($id === T_INLINE_HTML && trim($value) === '') {
+                    continue;
+                }
+                return false;
+            }
+            if ($id === T_OPEN_TAG || $id === T_COMMENT || $id === T_DOC_COMMENT || $id === T_WHITESPACE) {
+                continue;
+            }
+            if ($id === T_CLOSE_TAG) {
+                $closed = true;
+                continue;
+            }
+            return false; // Code, text outside the PHP tags, the short echo tag, or anything else.
+        }
+        return true;
     }
 
     private static function staged(string $table, string $stagePrefix): bool {
@@ -171,12 +369,22 @@ final class ImportGuard {
             }
         }
 
+        // "CREATE TABLE t (LIKE live)" copies the layout of another table.
+        if (preg_match('/^CREATE TABLE `[^`]+`\s*\(\s*LIKE\b/i', $sql) === 1) {
+            return false;
+        }
+
         // Take out quoted strings and identifiers (comments and defaults may say "select"), then
-        // look for the keyword.
+        // look for the keywords.
         $plain = preg_replace(array('/\'(?>[^\'\\\\]++|\\\\.|\'\')*+\'/s', '/`[^`]*+`/'), '', $sql);
         if (!is_string($plain)) {
             return false;
         }
-        return preg_match('/\bSELECT\b/i', $plain) !== 1;
+        if (preg_match('/\bSELECT\b/i', $plain) === 1) {
+            return false;
+        }
+        // Table options that reach outside the table: a MERGE table over other tables, a federated or
+        // connected remote table, a data folder, an engine that is not a normal storage engine.
+        return preg_match('/\b(?:UNION|CONNECTION|DATA\s+DIRECTORY|INDEX\s+DIRECTORY)\b|\bENGINE\s*=\s*(?:MRG_MYISAM|MERGE|FEDERATED|FEDERATEDX|CONNECT|SPIDER|SEQUENCE|BLACKHOLE)\b/i', $plain) !== 1;
     }
 }

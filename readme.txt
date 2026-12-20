@@ -4,7 +4,7 @@ Tags: backup, migration, restore, cloud backup, encryption
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.2.0
+Stable tag: 2.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -222,6 +222,15 @@ Actions: `slice_backup_before_export`, `slice_backup_after_export`, `slice_backu
 
 == Changelog ==
 
+= 2.3.0 =
+Security release: restoring a bundle you did not make yourself is safer.
+* Restore, storage folder: a bundle's `uploads` folder can no longer bring its own copy of this plugin's storage folder (`wp-content/uploads/slice-backup-temp`). Before, such a copy could be taken for the real storage folder and its job file run by the plugin. The storage folder now carries a marker only this site can write, and a job file must name the job whose folder it is in. A site with a single existing storage folder is adopted automatically; if several unmarked folders are found, the plugin says so instead of guessing.
+* Restore, files: a "Silence is golden" `index.php` is now recognised with PHP's own tokenizer, so a stub that hides a second PHP block after `?>` is left out. A `.htaccess` copied into a media folder must consist only of protecting lines (deny, require, options with a minus, IfModule/Files wrappers); a `web.config` must be the one this plugin writes. A translation file ending `.l10n.php` is copied only if it is plain data (`return array(...)` of text and numbers), not code. For the root folder ("Server config files"), a `.htaccess` or `web.config` that hands files to a script handler or another content type, changes PHP settings or proxies to another address is not applied.
+* Restore, database: the values of every `INSERT` and `UPDATE` are checked as well, not only the statement's start: a sub-query that reads another table, or SLEEP, BENCHMARK, LOAD_FILE and similar, makes the statement be skipped and reported (ordinary text that happens to contain the word SELECT is fine, even in a very large row). `SET SQL_MODE` accepts only the two values the dump writes, and a `CREATE TABLE` with a MERGE, FEDERATED or CONNECT engine, a data folder or `LIKE` is skipped.
+* Restore: the details file `bundle.json` is limited to 256 KB when it is read (backup list, verification and restore); a restore of a bundle with a larger one stops before it touches the site.
+* Recovery points before updates are no longer made unencrypted when backups are meant to be encrypted but the passphrase cannot be read; the update goes on and the Recovery point note says why none was made.
+* A settings request that leaves out the chunk size, rotation count or step time (REST API) keeps the saved values instead of resetting them. A job state that cannot be encoded no longer replaces the saved one with an empty file. The plugin's own temporary options are no longer put in bundles. Restore logs no longer contain row data or the value of a duplicate key. The safety copy for "Undo this restore" accepts plugin and theme folders with spaces or non-ASCII letters in their names.
+
 = 2.2.0 =
 Restores on hosts that manage WordPress for you.
 * Before a restore starts, Slice Backup checks which folders it is allowed to write: the media library, plugins, themes, must-use plugins, translations, the WordPress folder (server config files) and WordPress core. A part whose folder the host does not let the site change is left out of the restore up front, with the reason, instead of failing file by file halfway through. The rest of the restore carries on. If nothing is left to restore, it does not start and says why. The check only reads: it creates and changes nothing, and it can only take parts out of a restore, never add one.
@@ -273,6 +282,9 @@ Security release. It includes everything in 1.2.0 (Basic and Advanced views, ver
 Older versions are listed in changelog.txt, included with the plugin.
 
 == Upgrade Notice ==
+
+= 2.3.0 =
+Security release: a restored bundle can no longer replace the plugin's own storage folder, smuggle PHP into media or translation folders, or run sub-queries in its database values. Update before restoring any bundle you did not make yourself.
 
 = 2.2.0 =
 Restores on managed hosting: parts of a restore whose folder the host does not let the site write are left out up front, with the reason, instead of failing halfway. A restore of a damaged backup now stops before anything is changed (an option on the restore screen lets you restore it anyway).

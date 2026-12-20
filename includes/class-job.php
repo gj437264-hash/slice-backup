@@ -147,11 +147,22 @@ final class Job {
         if (!is_array($raw)) {
             return null;
         }
+        // The file must describe the job whose folder it is in: the work folder is built from this
+        // id, so a state file that names another id (or a path) is refused.
+        if (!isset($raw['id']) || $raw['id'] !== $id) {
+            return null;
+        }
         $job = new self();
         foreach (get_object_vars($job) as $key => $default) {
             if (array_key_exists($key, $raw)) {
                 $job->$key = $raw[$key];
             }
+        }
+        // The shape the engine relies on; anything else is not a job this plugin wrote.
+        if (!is_string($job->token) || !is_string($job->type) || !is_string($job->status) || !is_int($job->stepIndex)
+            || !is_array($job->steps) || !is_array($job->options) || !is_array($job->state) || !is_array($job->data)
+        ) {
+            return null;
         }
         return $job;
     }
@@ -164,8 +175,11 @@ final class Job {
         $this->updated = time();
         $file          = $this->workDir() . '/state.json';
         $tmp           = $file . '.tmp';
-        $json          = (string) wp_json_encode(get_object_vars($this));
-        $written       = file_put_contents($tmp, $json); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+        $json          = wp_json_encode(get_object_vars($this));
+        if (!is_string($json) || $json === '') {
+            return; // The state cannot be encoded (a damaged value): keep the last good file, do not replace it with an empty one.
+        }
+        $written = file_put_contents($tmp, $json); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
         if ($written === strlen($json)) {
             // The state holds the job's token and sealed secrets: readable by this server's user only.
             Storage::filesystem()->chmod($tmp, 0600);

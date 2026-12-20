@@ -384,9 +384,10 @@ final class Plugin {
 
         switch ($section) {
             case 'general':
-                $s['chunk_size']      = max(500, min(10000, absint($input['chunk_size'] ?? 2500)));
-                $s['retention_count'] = max(0, min(100, absint($input['retention_count'] ?? 5)));
-                $s['step_seconds']    = max(5, min(120, absint($input['step_seconds'] ?? 20)));
+                // A field the request leaves out (the REST API) keeps its saved value.
+                $s['chunk_size']      = max(500, min(10000, absint($input['chunk_size'] ?? $s['chunk_size'])));
+                $s['retention_count'] = max(0, min(100, absint($input['retention_count'] ?? $s['retention_count'])));
+                $s['step_seconds']    = max(5, min(120, absint($input['step_seconds'] ?? $s['step_seconds'])));
                 if (array_key_exists('verify_backups', $input)) { // Left unchanged when a client (REST) does not send it.
                     $s['verify_backups'] = $bool('verify_backups');
                 }
