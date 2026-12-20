@@ -284,6 +284,21 @@ final class Cloud {
     }
 
     /**
+     * Checks that a ranged download returned exactly the bytes that were asked for. A server
+     * that ignores the Range header answers with the whole object; appending that at every
+     * offset would write a corrupt (and much larger) file.
+     *
+     * @param float $start First byte asked for.
+     * @param float $end   Last byte asked for (inclusive).
+     * @throws \RuntimeException When the length is not what the range asked for.
+     */
+    public static function assertRangeLength(string $body, float $start, float $end): void {
+        if ((float) strlen($body) !== $end - $start + 1) {
+            throw new \RuntimeException(esc_html__('The storage service did not return the part of the file that was asked for, so the download was stopped.', 'slice-backup'));
+        }
+    }
+
+    /**
      * Retries transient failures (network errors, 5xx) up to 3 times.
      *
      * @template T

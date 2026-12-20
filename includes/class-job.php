@@ -167,6 +167,8 @@ final class Job {
         $json          = (string) wp_json_encode(get_object_vars($this));
         $written       = file_put_contents($tmp, $json); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
         if ($written === strlen($json)) {
+            // The state holds the job's token and sealed secrets: readable by this server's user only.
+            Storage::filesystem()->chmod($tmp, 0600);
             @rename($tmp, $file); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.rename_rename
         } else {
             wp_delete_file($tmp);
@@ -225,6 +227,22 @@ final class Job {
 
     public function isStalled(): bool {
         return $this->status === 'running' && (time() - $this->updated) > self::STALL_SECONDS;
+    }
+
+    /**
+     * Proof that a background tick comes from this server, without sending the token itself:
+     * a signature of the job and the time. A tick request goes to the URL saved when the job
+     * started, so it must not carry anything that gives control of the job to whoever receives it.
+     */
+    public function tickSignature(int $time): string {
+        return hash_hmac('sha256', 'tick|' . $this->id . '|' . $time, $this->token);
+    }
+
+    /**
+     * Whether a tick signature is genuine and recent (5 minutes either way).
+     */
+    public function checkTickSignature(string $signature, int $time): bool {
+        return $signature !== '' && $this->token !== '' && abs(time() - $time) <= 300 && hash_equals($this->tickSignature($time), $signature);
     }
 
     public function checkToken(string $token): bool {

@@ -8,6 +8,9 @@ Restores on hosts that manage WordPress for you.
 * Restore log lines can no longer be split into several lines by a name that came from a bundle.
 * A folder the host does not let this site list no longer produces a PHP warning when a restore tidies up its helper folders.
 * A damaged backup can no longer break the site. If a backup failed its verification check, no longer matches its checksum, or its database cannot be imported completely (a table WordPress needs could not be built or filled, or the database file is cut off), the restore now stops before anything on the live site is changed and says why. Before, it carried on and swapped the half-imported database in, which could leave the site unable to start. To restore such a backup anyway, tick "Restore even if the backup looks damaged" under Advanced options (WP-CLI: `--allow-damaged`); a restore started by another site never does.
+* S3-compatible storage (Amazon S3, R2, B2, Wasabi, MinIO and others): fixed a bug that stopped uploads and downloads on current WordPress versions. The storage's ETag and file size were read wrongly, so an upload could not confirm a part and a download of a bundle saw a size of 0. A download from S3-compatible storage or Dropbox now also stops, with a clear message, if the storage returns something other than the part that was asked for.
+* Rotation of old scheduled backups in cloud storage only touches bundles this site created (a folder shared with another site is never cleaned by this site), and a date written into a file name can no longer outrank the storage's own modified time.
+* Background progress requests no longer send the job's secret token. They carry a short-lived signature made from it, so a wrong or spoofed address can never learn the token. The job's state file is now readable by the server's user only.
 
 = 2.1.0 =
 Follow-up security release.

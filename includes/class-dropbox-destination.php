@@ -453,6 +453,7 @@ final class DropboxDestination implements Destination {
             if ($data['body'] === '') {
                 throw new \RuntimeException(esc_html__('Dropbox returned an empty response.', 'slice-backup'));
             }
+            Cloud::assertRangeLength($data['body'], $start, $end);
             Cloud::appendChunk($target, $data['body']);
             $state['offset'] = $start + strlen($data['body']);
         }

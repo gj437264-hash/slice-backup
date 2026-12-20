@@ -71,8 +71,13 @@ final class S3Client {
             );
         }
 
-        $out = array();
-        foreach ((array) wp_remote_retrieve_headers($response) as $name => $value) {
+        // WordPress returns the headers as a case-insensitive dictionary object. Casting that to an
+        // array gives one odd key holding everything, so ETag and Content-Length were never found
+        // (an upload could not confirm a part, and a download saw a size of 0): read it properly.
+        $headers = wp_remote_retrieve_headers($response);
+        $list    = is_object($headers) && method_exists($headers, 'getAll') ? $headers->getAll() : (array) $headers;
+        $out     = array();
+        foreach ((array) $list as $name => $value) {
             $out[strtolower((string) $name)] = is_array($value) ? (string) end($value) : (string) $value;
         }
 

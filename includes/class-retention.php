@@ -71,6 +71,18 @@ final class Retention {
     }
 
     /**
+     * Time of a scheduled bundle in cloud storage. The date inside a name is written by whoever
+     * created the object, so a planted name with a far-future date could otherwise take a
+     * "keep" slot from real backups: the storage's own modified time bounds it, and no time is
+     * ever later than $now.
+     */
+    public static function remoteTime(string $name, int $modified, int $now): int {
+        $fromName = self::timeFromName($name, $modified > 0 ? $modified : $now);
+        $time     = $modified > 0 ? min($fromName, $modified) : $fromName;
+        return min($time, $now);
+    }
+
+    /**
      * Applies GFS retention to scheduled bundles, locally and in cloud storage.
      *
      * @return string[] Deleted names.
@@ -107,8 +119,10 @@ final class Retention {
             try {
                 $remote = array();
                 foreach (Cloud::listBundles() as $object) {
-                    if (strpos($object['filename'], '-auto-') !== false) {
-                        $remote[] = array('name' => $object['filename'], 'time' => self::timeFromName($object['filename'], $object['modified']));
+                    // Only bundles this site generated: a folder shared with another site (or with
+                    // anything else) must never have its backups rotated by this site's schedule.
+                    if (strpos($object['filename'], '-auto-') !== false && Storage::isOwnName($object['filename'])) {
+                        $remote[] = array('name' => $object['filename'], 'time' => self::remoteTime($object['filename'], (int) $object['modified'], time()));
                     }
                 }
                 foreach (self::gfs($remote, $daily, $weekly, $monthly) as $name) {

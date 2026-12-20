@@ -212,12 +212,13 @@ final class AjaxController {
      * Advances the active job. Authorized by the job token (no nonce, works without a session).
      */
     public static function jobTick(): void {
-        // Authorized by the job's secret token, checked right below.
+        // Authorized by the job's secret token, or by a recent signature made from it (background
+        // ticks send the signature, never the token), checked right below.
         $id    = self::post('job');
         $token = self::post('token');
 
         $job = Job::load($id);
-        if ($job === null || !$job->checkToken($token)) {
+        if ($job === null || !($job->checkToken($token) || $job->checkTickSignature(self::post('sig'), (int) self::post('ts')))) {
             wp_send_json_error(array('message' => __('Unknown or expired job.', 'slice-backup')), 403);
         }
 

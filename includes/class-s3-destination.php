@@ -195,6 +195,7 @@ final class S3Destination implements Destination {
                     return $client->getRange($key, $start, $end);
                 }
             );
+            Cloud::assertRangeLength($body, $start, $end);
             Cloud::appendChunk($target, $body);
             $state['offset'] = $start + strlen($body);
         }

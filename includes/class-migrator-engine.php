@@ -860,16 +860,20 @@ class MigratorEngine {
 
         // The URL saved when the job started: after a database import, admin_url() points at the source site.
         $ajaxUrl = (string) ($job->options['_ajaxUrl'] ?? '');
+        $now     = time();
         wp_remote_post(
             $ajaxUrl !== '' ? $ajaxUrl : admin_url('admin-ajax.php'),
             array(
                 'timeout'   => 0.01,
                 'blocking'  => false,
                 'sslverify' => (bool) apply_filters('https_local_ssl_verify', false), // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core filter.
+                // A signature, not the token: the URL was saved when the job started and the token
+                // must never be handed to whatever answers there.
                 'body'      => array(
                     'action' => 'slice_backup_job_tick',
                     'job'    => $job->id,
-                    'token'  => $job->token,
+                    'ts'     => $now,
+                    'sig'    => $job->tickSignature($now),
                     'source' => 'loopback',
                 ),
             )
