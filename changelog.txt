@@ -1,0 +1,52 @@
+Slice Backup changelog
+
+= 1.2.0 =
+* New Basic and Advanced views on the Back up and Restore tabs. Basic offers three backup types and a simple restore; encryption, cloud storage, site-to-site transfer, choosing exact parts and more are under "Advanced options". Both views run the same engine with the same settings.
+* Every backup is now verified after it is created, and a health summary at the top of the screen shows the last backup, the last verified backup, the next scheduled run and whether the host's storage is safe. Retention can keep the newest verified backups.
+* Optional recovery points before plugin, theme and core updates (Settings > Before updates, off by default), including bulk and automatic updates.
+* Each backup carries a list of the site's public addresses. After a restore, an "Address check" reports which addresses are unchanged, moved or missing, with CSV downloads.
+* Optional redirects after moving a site (off until you turn them on): old-domain and old-folder rules and a moved-address map, always to this site's own address; alias-domain guidance, a tester and copy-and-paste rules for the old server.
+* Interface: clearer wording, a Getting started panel, better keyboard and screen-reader support, and a contextual Help tab.
+
+= 1.1.4 =
+* A WordPress core restore now writes only the `wp-admin` and `wp-includes` folders and WordPress's own PHP files in the site root. A wp-config.php, or anything else, in a bundle's core folder is never written, and a wp-config.php among the server config files is recognised whatever its letter case.
+* A restore that another site requests never restores WordPress core or server config files, whatever the request asks for.
+* The site-to-site job-progress route checks the job's token in its REST permission callback.
+* Every field of an admin request is sanitized where it is read. Passwords, passphrases and keys are kept byte for byte and only stored encrypted.
+* Webhook notifications send only a summary (status, file name and size, errors and warnings), with no download link.
+* readme: corrected what is said about the must-use plugins folder, site-to-site authentication and the webhook data.
+
+= 1.1.3 =
+* Restores no longer deactivate plugins or switch themes on their own. Doing so is an option on the restore screen (and `--isolate` in WP-CLI) that is off by default; when it is off, incompatible plugins and themes are only listed in the restore report. When it is on, plugins are deactivated with `deactivate_plugins()` and only a theme that is already installed is switched to. Slice Backup no longer downloads a theme from WordPress.org.
+* A restore's safety copy (the replaced plugin and theme folders and database tables) is now deleted automatically after 7 days, and leftover staging folders and the safety copy are removed on uninstall.
+* The wp-config.php copy in a bundle is now an allow-list summary: only a fixed set of non-secret settings with plain literal values are copied. Keys, salts, the cookie hash and the database password can no longer reach a bundle, even when wp-config.php assigns them to variables first.
+* Removed the temporary must-use restore guard. Slice Backup no longer writes its own code into the must-use plugins folder, no longer disables automatic updates during a restore, and never re-activates itself: a deactivation during a restore is respected.
+* Backups, partial uploads, job files and the active-job pointer now live in a folder with a random name inside wp-content/uploads/slice-backup-temp/; partial uploads, cloud downloads and the restore staging folder get unguessable names. Existing bundles are moved into the new folder automatically.
+* Paths to must-use plugins and language files use WPMU_PLUGIN_DIR and WP_LANG_DIR directly.
+
+= 1.1.2 =
+* The folder a restore stages plugin and theme files in, inside wp-content/plugins and wp-content/themes, now carries the same deny-all rules as the safety copy, and is removed as soon as the files are switched in. Restored code waiting to be checked is no longer executable at a path that can be requested.
+* Removed a `var_export()` call used to write a file path into the restore guard; the path is escaped directly instead.
+
+= 1.1.1 =
+* The wp-config.php copy kept in a bundle now has its authentication keys, salts, cookie hash and database password left out however they are declared — `define()` or `const`, and with any kind of value, including `getenv()` and other expressions.
+* The redacted copy is written as a work file with a random name and a .txt extension, instead of a loose .php file.
+* The restore guard no longer keeps its settings in the must-use plugins folder; they live with the restore job's other working files under wp-content/uploads. Only the must-use plugin itself, which can work nowhere else, is still written there.
+* The restore guard stops choosing which plugins load at `plugins_loaded`, so activating or deactivating a plugin while a restore runs always reads and writes the site's real list. A restore can no longer switch other plugins off by saving a masked list back.
+* The folder holding a restore's safety copy now gets a random name and deny-all rules, so replaced plugin and theme code is not left at a path that can be requested.
+* The safety-copy record moved from a JSON file in the backup folder into the database.
+* Bundles taken in from a browser upload, a share link, another site or WP-CLI are stored under an unguessable file name, like the ones this plugin creates itself.
+* "Import from a link" now refuses a link that is not a public address and fetches with `wp_safe_remote_get()`, so neither a pasted link nor a redirect can make the site request a private or loopback address.
+* Removed the placeholder translation template; translations are supplied by WordPress.org.
+* readme: corrected the Wasabi and Microsoft policy links, documented every external service's hosts, the data sent, and the one case in which WordPress.org is contacted, and listed the bundled libraries and their licenses.
+
+= 1.1.0 =
+* Imports can now be fetched directly from a public Google Drive, OneDrive/SharePoint or Dropbox share link, without downloading the bundle locally first.
+* Restores now stage the database and plugin/theme files and switch them in atomically, keeping a safety copy: a restore can be undone, or its safety copy discarded, from the Restore tab or `wp slice-backup rollback`.
+* Conflicting plugins are deactivated and a conflicting theme falls back to an installed default theme (or downloads one) automatically, so a restore keeps going instead of leaving a broken site.
+* A crashed step (out of memory, a host time limit) is now detected and retried in smaller pieces instead of repeating indefinitely; database export and search-replace batches are sized by memory rather than row count.
+* Every restore now produces a detailed, downloadable report of what happened and any follow-up action needed.
+
+= 1.0.0-beta =
+First public beta release. Includes resumable backups and restores, AES-256-GCM encryption, S3-compatible cloud storage, SFTP support, Dropbox support, site-to-site push and pull, scheduled backups, Grandfather-Father-Son retention, serialization-safe URL replacement, PHP compatibility checks, WP-CLI integration, REST API, Multisite migration support, and security-focused backup and transfer workflows.
+
