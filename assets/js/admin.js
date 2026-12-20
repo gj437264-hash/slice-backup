@@ -621,6 +621,8 @@
 		$('#slicebk-export-delete-row').hidden = !(upload && upload.checked);
 		$('#slicebk-export-push-row').hidden = !(push && push.checked);
 
+		updateExportBasicNote();
+
 		$('#slicebk-contents-count').textContent = sprintf(__('%1$d of %2$d selected', D), chosen.length, componentKeys.length);
 		$('#slicebk-export-estimate').textContent = !chosen.length ? '—' : (known ? (partial ? '≥ ' : '') + formatBytes(total) : __('Calculating…', D));
 		$('#slicebk-config-warning').hidden = chosen.indexOf('root_files') === -1 || (encrypt && encrypt.checked);
@@ -631,6 +633,42 @@
 			var box = label.querySelector('input');
 			label.classList.toggle('is-checked', box.checked);
 		});
+	}
+
+	/* Lists anything that is switched on under Advanced options, so Basic never applies it silently. */
+	function updateExportBasicNote() {
+		var note = $('#slicebk-export-basic-note');
+		if (!note) {
+			return;
+		}
+		var toggle = $('[data-adv="export"]');
+		var open = !!toggle && toggle.getAttribute('aria-expanded') === 'true';
+		var parts = [];
+		var type = exportForm.querySelector('input[name="export_type"]:checked');
+		if (type && type.closest('#slicebk-adv-export')) {
+			var title = type.closest('label').querySelector('strong');
+			parts.push(sprintf(__('Backup type: %s', D), title ? title.textContent : type.value));
+		}
+		var encrypt = $('#slicebk-export-encrypt');
+		var upload = $('#slicebk-export-upload');
+		if (encrypt && encrypt.checked) {
+			parts.push(__('encrypted', D));
+		}
+		if (upload && upload.checked) {
+			parts.push(__('a copy is sent to cloud storage', D));
+			if (exportForm.delete_local && exportForm.delete_local.checked) {
+				parts.push(__('the server copy is deleted after the upload', D));
+			}
+		}
+		var push = $('#slicebk-export-push');
+		if (push && push.checked) {
+			parts.push(__('sent to another site', D));
+		}
+		if (!exportForm.exclude_spam.checked || exportForm.exclude_revisions.checked || !exportForm.exclude_transients.checked) {
+			parts.push(__('the "make the backup smaller" choices were changed', D));
+		}
+		note.hidden = open || !parts.length;
+		note.textContent = parts.length ? sprintf(__('Also applied from your Advanced options: %s.', D), parts.join('; ')) : '';
 	}
 
 	function loadEstimate() {
@@ -728,7 +766,7 @@
 			}
 
 			var data = {
-				export_type: f.export_type || 'custom',
+				export_type: (f.export_type === 'files_only' ? 'custom' : f.export_type) || 'custom',
 				exclude_spam: !!f.exclude_spam,
 				exclude_revisions: !!f.exclude_revisions,
 				exclude_transients: !!f.exclude_transients,
@@ -1256,12 +1294,35 @@
 		$('#slicebk-restore-confirm').checked = false;
 		updateRestoreButton();
 		syncRestoreChecks();
+		updateRestoreNote();
 	}
 
 	function syncRestoreChecks() {
 		$$('input[data-restore]').forEach(function (box) {
 			box.closest('.slicebk-component').classList.toggle('is-checked', box.checked);
 		});
+	}
+
+	/* Says in plain words what "Restore now" will do, whichever view is showing. */
+	function updateRestoreNote() {
+		var note = $('#slicebk-restore-basic-note');
+		if (!note) {
+			return;
+		}
+		var parts = $$('input[data-restore]').filter(function (box) {
+			return box.checked && !box.disabled;
+		}).map(function (box) {
+			return componentLabel(box.dataset.restore);
+		});
+		var text = parts.length
+			? sprintf(__('This will restore: %s. WordPress core and server config files are not restored unless you choose them under Advanced options.', D), parts.join(', '))
+			: __('Nothing is selected to restore. Choose parts under Advanced options.', D);
+		var oldUrl = $('#slicebk-old-url');
+		var newUrl = $('#slicebk-new-url');
+		if (oldUrl && newUrl && oldUrl.value && newUrl.value && oldUrl.value.replace(/\/$/, '') !== newUrl.value.replace(/\/$/, '')) {
+			text += ' ' + sprintf(__('Web addresses will be changed from %1$s to %2$s.', D), oldUrl.value, newUrl.value);
+		}
+		note.textContent = text;
 	}
 
 	function updateRestoreButton() {
@@ -1416,6 +1477,7 @@
 		restoreForm.addEventListener('change', function () {
 			syncRestoreChecks();
 			updateRestoreButton();
+			updateRestoreNote();
 		});
 
 		restoreForm.addEventListener('submit', function (event) {
@@ -2321,6 +2383,68 @@
 
 		render();
 		return { render: render };
+	}());
+
+	/* ------------------------------------------------------------------ */
+	/* Basic / Advanced                                                    */
+	/* ------------------------------------------------------------------ */
+
+	// Only a screen preference: it is kept in this browser and never sent to the server. The
+	// controls stay in the same form while hidden, so a request carries the same fields either way.
+	var Advanced = (function () {
+		var PREFIX = 'slicebk-adv-';
+
+		function remembered(name) {
+			try {
+				return window.localStorage.getItem(PREFIX + name) === '1';
+			} catch (e) {
+				return false;
+			}
+		}
+
+		function remember(name, open) {
+			try {
+				window.localStorage.setItem(PREFIX + name, open ? '1' : '0');
+			} catch (e) { /* storage may be blocked; the choice then lasts for this page only */ }
+		}
+
+		function apply(name, open, save) {
+			var button = $('[data-adv="' + name + '"]');
+			if (!button) {
+				return;
+			}
+			button.setAttribute('aria-expanded', open ? 'true' : 'false');
+			if (name === 'export') {
+				var body = $('#slicebk-adv-export');
+				if (body) {
+					body.hidden = !open;
+				}
+				updateExportSummary();
+			} else {
+				$$('.slicebk-adv-only').forEach(function (node) {
+					node.hidden = !open;
+				});
+				var active = $('[data-source].is-active');
+				if (!open && active && active.classList.contains('slicebk-adv-only')) {
+					setSource('upload');
+				}
+				updateRestoreNote();
+			}
+			if (save) {
+				remember(name, open);
+			}
+		}
+
+		document.addEventListener('click', function (event) {
+			var button = event.target.closest ? event.target.closest('[data-adv]') : null;
+			if (button) {
+				apply(button.dataset.adv, button.getAttribute('aria-expanded') !== 'true', true);
+			}
+		});
+
+		apply('export', remembered('export'), false);
+		apply('import', remembered('import'), false);
+		return { apply: apply };
 	}());
 
 	/* ------------------------------------------------------------------ */

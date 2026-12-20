@@ -201,7 +201,8 @@ final class Plugin {
             'networkDomain' => is_multisite() && defined('DOMAIN_CURRENT_SITE') ? (string) DOMAIN_CURRENT_SITE : '',
             'chunkSize'     => self::uploadChunkSize(),
             'components'    => self::components(),
-            'presets'       => MigratorEngine::PRESETS,
+            // "files_only" is a shortcut in the screen (Full site without the database); the engine only sees component flags.
+            'presets'       => array_merge(MigratorEngine::PRESETS, array('files_only' => array_values(array_diff(MigratorEngine::PRESETS['full'], array('db'))))),
             'redirects'     => Redirects::state(),
             'settings'      => self::publicSettings(),
             'providers'     => Cloud::providers(),
