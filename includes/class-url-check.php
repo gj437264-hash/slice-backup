@@ -151,7 +151,7 @@ final class UrlCheck {
      * @return array{scheme: string, host: string, port: string, path: string, base: string}
      */
     private static function parts(string $url): array {
-        $p      = parse_url(trim($url));
+        $p      = wp_parse_url(trim($url));
         $p      = is_array($p) ? $p : array();
         $scheme = strtolower((string) ($p['scheme'] ?? ''));
         $host   = strtolower((string) ($p['host'] ?? ''));
