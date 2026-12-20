@@ -382,10 +382,26 @@ final class AjaxController {
                     'encrypted'     => $encrypted,
                     'manifest'      => $manifest,
                     'warnings'      => $warnings,
+                    // Which parts of a restore this server will let the plugin write (reasons name folders relative to WordPress).
+                    'preflight'     => self::preflightReport(),
                 )
             );
         } catch (\Throwable $e) {
             self::fail($e);
+        }
+    }
+
+    /**
+     * The restore preflight for the screen. A failure here must not break reading the backup: the
+     * server checks again when the restore starts.
+     *
+     * @return array<string, array{status: string, reason: string}>
+     */
+    private static function preflightReport(): array {
+        try {
+            return RestorePreflight::report();
+        } catch (\Throwable $e) {
+            return array();
         }
     }
 

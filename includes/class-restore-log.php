@@ -46,6 +46,10 @@ final class RestoreLog {
      * @param array<string, mixed> $context Extra details (written as JSON).
      */
     public static function add(Job $job, string $level, string $message, array $context = array(), string $followUp = ''): void {
+        // One entry is one line: a name that came from a bundle must not be able to start a line of its own.
+        $message  = trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $message));
+        $followUp = trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $followUp));
+
         $line = sprintf(
             "[%s UTC] %-7s %-9s %s%s%s\n",
             gmdate('Y-m-d H:i:s'),

@@ -206,6 +206,10 @@ final class CliCommand {
             \WP_CLI::error(Plugin::errorText($e));
             return;
         }
+        // Parts the host does not let this site write were left out: say so as a warning, not only as a note.
+        foreach ((array) ($job->data['skippedParts'] ?? array()) as $component => $reason) {
+            \WP_CLI::warning(sprintf('Not restored: %s. %s', (string) $component, (string) $reason));
+        }
 
         $db = $result['summary']['database'];
         if (is_array($db)) {

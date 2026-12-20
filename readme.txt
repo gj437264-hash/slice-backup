@@ -4,7 +4,7 @@ Tags: backup, migration, restore, cloud backup, encryption
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.1.0
+Stable tag: 2.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -37,7 +37,7 @@ Backups and restores run as background jobs, with 20 seconds per step by default
 
 Restore from an uploaded file of any size (sent in resumable pieces), a saved backup, cloud storage, a public Google Drive, OneDrive/SharePoint or Dropbox share link, or another site.
 
-The new database tables and the plugin and theme folders are prepared next to the live ones, then switched over in one step. You can undo that part for 7 days. Uploads, WordPress core, translations and loose root files are copied in place and cannot be undone, so back up the site first if you may need them.
+The new database tables and the plugin and theme folders are prepared next to the live ones, then switched over in one step. You can undo that part for 7 days. Uploads, WordPress core, translations and loose root files are copied in place and cannot be undone, so back up the site first if you may need them. On a host that manages WordPress for you, Slice Backup checks first which folders it may write and leaves out the parts it cannot, telling you which, rather than failing halfway.
 
 Before restoring, Slice Backup checks whether the plugins and themes can run on this server's PHP version, and lists the result in a downloadable report. Nothing is deactivated or switched unless you tick that option on the restore screen (or pass `--isolate` in WP-CLI).
 
@@ -222,6 +222,14 @@ Actions: `slice_backup_before_export`, `slice_backup_after_export`, `slice_backu
 
 == Changelog ==
 
+= 2.2.0 =
+Restores on hosts that manage WordPress for you.
+* Before a restore starts, Slice Backup checks which folders it is allowed to write: the media library, plugins, themes, must-use plugins, translations, the WordPress folder (server config files) and WordPress core. A part whose folder the host does not let the site change is left out of the restore up front, with the reason, instead of failing file by file halfway through. The rest of the restore carries on. If nothing is left to restore, it does not start and says why. The check only reads: it creates and changes nothing, and it can only take parts out of a restore, never add one.
+* The Restore screen shows the same result: a part the host locks is greyed out with the reason (for example "Your host does not let this site change wp-content/themes."). The server applies the check as well, so a request that still asks for the part (WP-CLI, REST, another site) has it left out and noted in the report.
+* The restore report names each server config file or must-use plugin file that could not be written, with what to do about it. A part that was left out is listed under "Not restored" with the steps to upload it by hand from the backup.
+* Restore log lines can no longer be split into several lines by a name that came from a bundle.
+* A folder the host does not let this site list no longer produces a PHP warning when a restore tidies up its helper folders.
+
 = 2.1.0 =
 Follow-up security release.
 * Site-to-site transfer: the receiving site now signs every answer (HMAC-SHA256 over the body, the HTTP status, the route and the request's own nonce), and the sending site checks it before using a bundle chunk, a size, a file name or a job state. A wrong signature is always refused; a missing one is accepted only from an older Slice Backup over https. Over plain http (allowed only with the `slice_backup_peer_allow_insecure` filter) both sites need 2.1.
@@ -261,6 +269,9 @@ Security release. It includes everything in 1.2.0 (Basic and Advanced views, ver
 Older versions are listed in changelog.txt, included with the plugin.
 
 == Upgrade Notice ==
+
+= 2.2.0 =
+Restores on managed hosting: parts of a restore whose folder the host does not let the site write are left out up front, with the reason, instead of failing halfway.
 
 = 2.1.0 =
 Site-to-site answers are now signed, your Slice Backup settings are no longer put in bundles or replaced by a restore, and SFTP servers must be confirmed with "Test connection" before a login is tried (re-test and save an existing SFTP destination once).

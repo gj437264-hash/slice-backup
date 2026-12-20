@@ -553,6 +553,7 @@ $slice_backup_problems = array_filter(
                                     <span class="slicebk-component__text">
                                         <strong><?php echo esc_html($slice_backup_component['label']); ?></strong>
                                         <small class="slicebk-component__missing"><?php esc_html_e('Not in this backup', 'slice-backup'); ?></small>
+                                        <small class="slicebk-component__locked"></small>
                                     </span>
                                 </label>
                             <?php endforeach; ?>

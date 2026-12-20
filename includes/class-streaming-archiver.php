@@ -27,7 +27,7 @@ class StreamingArchiver {
     private const FILES_PER_BATCH = 500;
 
     /** Root-level files carried by the "server config files" component. */
-    public const ROOT_FILES_PATTERN = '/^(wp-config\.php|\.htaccess|robots\.txt|web\.config|favicon\.ico|ads\.txt|app-ads\.txt|google[a-z0-9]+\.html|BingSiteAuth\.xml|sitemap[A-Za-z0-9_-]*\.xml)$/i';
+    public const ROOT_FILES_PATTERN = '/^(wp-config\.php|\.htaccess|robots\.txt|web\.config|favicon\.ico|ads\.txt|app-ads\.txt|google[a-z0-9]+\.html|BingSiteAuth\.xml|sitemap[A-Za-z0-9_-]*\.xml)$/iD'; // D: a name ending in a line break is not a match.
 
     /**
      * Builds the bundle.json manifest.

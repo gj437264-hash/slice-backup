@@ -1211,7 +1211,7 @@
 			state.passphrase = passphrase || '';
 			state.manifest = data.manifest;
 			renderBundleDetails(data);
-			prepareRestoreForm(data.manifest);
+			prepareRestoreForm(data.manifest, data.preflight);
 		}).catch(function (error) {
 			details.textContent = '';
 			details.appendChild(el('div', { className: 'slicebk-callout slicebk-callout--error' }, [icon('dashicons-warning'), el('p', { text: error.message })]));
@@ -1268,7 +1268,7 @@
 		});
 	}
 
-	function prepareRestoreForm(manifest) {
+	function prepareRestoreForm(manifest, preflight) {
 		var form = $('#slicebk-restore-form');
 		form.hidden = false;
 
@@ -1276,9 +1276,19 @@
 		$$('input[data-restore]', form).forEach(function (box) {
 			var key = box.dataset.restore;
 			var available = !present || present.indexOf(key) !== -1;
-			box.disabled = !available;
-			box.checked = available && key !== 'wp_core' && key !== 'root_files';
-			box.closest('.slicebk-component').classList.toggle('is-missing', !available);
+			// A part whose folder the host does not let this site write is switched off, with the reason
+			// (the server leaves it out of the restore as well, whatever this screen sends).
+			var check = preflight && preflight[key] ? preflight[key] : null;
+			var locked = available && !!check && check.status === 'blocked';
+			var item = box.closest('.slicebk-component');
+			box.disabled = !available || locked;
+			box.checked = available && !locked && key !== 'wp_core' && key !== 'root_files';
+			item.classList.toggle('is-missing', !available);
+			item.classList.toggle('is-locked', locked);
+			var why = $('.slicebk-component__locked', item);
+			if (why) {
+				why.textContent = locked ? check.reason : '';
+			}
 		});
 
 		$('#slicebk-old-url').value = manifest && manifest.siteurl ? manifest.siteurl.replace(/\/$/, '') : '';
@@ -1321,6 +1331,14 @@
 		var newUrl = $('#slicebk-new-url');
 		if (oldUrl && newUrl && oldUrl.value && newUrl.value && oldUrl.value.replace(/\/$/, '') !== newUrl.value.replace(/\/$/, '')) {
 			text += ' ' + sprintf(__('Web addresses will be changed from %1$s to %2$s.', D), oldUrl.value, newUrl.value);
+		}
+		var locked = $$('input[data-restore]').filter(function (box) {
+			return box.closest('.slicebk-component').classList.contains('is-locked');
+		}).map(function (box) {
+			return componentLabel(box.dataset.restore);
+		});
+		if (locked.length) {
+			text += ' ' + sprintf(__('Not restored, because your host does not let this site change them: %s.', D), locked.join(', '));
 		}
 		note.textContent = text;
 	}

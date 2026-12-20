@@ -648,7 +648,8 @@
 	color: var(--slicebk-accent);
 }
 
-.slicebk-component.is-missing {
+.slicebk-component.is-missing,
+.slicebk-component.is-locked {
 	opacity: 0.5;
 	cursor: not-allowed;
 }
@@ -671,6 +672,14 @@
 }
 
 .slicebk-component.is-missing .slicebk-component__missing {
+	display: block;
+}
+
+.slicebk-component__locked {
+	display: none;
+}
+
+.slicebk-component.is-locked .slicebk-component__locked {
 	display: block;
 }
 

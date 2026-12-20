@@ -267,6 +267,17 @@ class MigratorEngine {
             throw new \InvalidArgumentException(esc_html__('Select at least one item to restore.', 'slice-backup'));
         }
 
+        // Parts whose folder this server will not let the plugin write (a host-managed WordPress) are left
+        // out before anything starts, instead of failing file by file halfway through. This only removes parts.
+        list($want, $skippedParts) = RestorePreflight::apply($want);
+        if (!in_array(true, $want, true)) {
+            throw new \InvalidArgumentException(esc_html(sprintf(
+                /* translators: %s: the reasons, one per part. */
+                __('Nothing could be restored here. %s', 'slice-backup'),
+                implode(' ', array_values($skippedParts))
+            )));
+        }
+
         $steps = array();
         // A backup that was verified when it was made is compared with that result before it is used.
         if (Verifier::readSidecar($filename) !== null) {
@@ -322,7 +333,39 @@ class MigratorEngine {
             'stagingDir'    => RestoreRollback::newStagingDirName(),
             'actions'       => array(),
             'summary'       => array('skippedEntries' => array(), 'database' => null, 'replace' => null, 'files' => array(), 'notes' => array()),
+            // Parts left out because the host does not let this site write their folder: component => reason.
+            'skippedParts'  => $skippedParts,
         );
+
+        $labels = Plugin::components();
+        foreach ($skippedParts as $component => $reason) {
+            $label                                  = isset($labels[$component]['label']) ? (string) $labels[$component]['label'] : (string) $component;
+            $job->data['summary']['notes'][]        = sprintf(
+                /* translators: 1: part of the restore, 2: why it was left out. */
+                __('Not restored: %1$s. %2$s', 'slice-backup'),
+                $label,
+                $reason
+            );
+            RestoreLog::add(
+                $job,
+                RestoreLog::WARNING,
+                sprintf('Not restored: %s. %s', $label, $reason),
+                array('component' => $component),
+                __('Upload this part by hand: download the backup (an encrypted one has to be decrypted first), unzip it and upload the matching folder with your host\'s file manager or SFTP.', 'slice-backup')
+            );
+        }
+
+        if ($want['db'] && (isset($skippedParts['plugins']) || isset($skippedParts['themes']))) {
+            // The restored database lists plugins and a theme whose code is not coming with it.
+            $job->data['summary']['notes'][] = __('The database was restored without the plugins or themes that could not be written, so settings for them may be missing their code: WordPress turns off a plugin whose files are not there, and falls back to another theme.', 'slice-backup');
+            RestoreLog::add(
+                $job,
+                RestoreLog::WARNING,
+                'The database is restored but plugins or themes are not: the restored settings may name code that is not on this server.',
+                array(),
+                __('Upload the plugins and themes by hand, then check the Plugins and Appearance screens.', 'slice-backup')
+            );
+        }
 
         $components = array_keys(array_filter($want));
         RestoreLog::add($job, RestoreLog::INFO, sprintf('Restore of %s started on %s (PHP %s, WordPress %s, memory limit %s).', $filename, home_url(), PHP_VERSION, get_bloginfo('version'), MemoryBudget::limitLabel()), array(
@@ -1210,6 +1253,15 @@ class MigratorEngine {
                 $copied++;
             } else {
                 $failed++;
+                if ($failed <= 20) {
+                    RestoreLog::add(
+                        $job,
+                        RestoreLog::WARNING,
+                        'A must-use plugin file could not be written.',
+                        array('file' => $relative),
+                        __('Your host may control the mu-plugins folder. Copy the file from the backup into wp-content/mu-plugins by hand.', 'slice-backup')
+                    );
+                }
             }
         }
         $job->data['summary']['files']['mu_plugins'] = array('copied' => $copied, 'failed' => $failed);
@@ -2085,6 +2137,16 @@ class MigratorEngine {
                 $notes = (array) $job->data['summary']['notes'];
                 $state['stats']['root_files'] = self::restoreRootFiles($extract . '/root', ABSPATH, $notes);
                 $job->data['summary']['notes'] = $notes;
+                foreach ((array) $state['stats']['root_files']['failedFiles'] as $failedFile) {
+                    RestoreLog::add(
+                        $job,
+                        RestoreLog::WARNING,
+                        sprintf('%s could not be written to the WordPress folder.', (string) $failedFile),
+                        array('file' => (string) $failedFile),
+                        __('Your host may control this file. Copy it from the backup by hand if you need it.', 'slice-backup')
+                    );
+                }
+                unset($state['stats']['root_files']['failedFiles']); // Only the counts go into the report.
             }
         }
 
@@ -2964,8 +3026,9 @@ class MigratorEngine {
      * @return array{copied: int, failed: int}
      */
     private static function restoreRootFiles(string $sourceDir, string $targetDir, array &$notes): array {
-        $copied = 0;
-        $failed = 0;
+        $copied      = 0;
+        $failed      = 0;
+        $failedFiles = array();
         foreach ((array) scandir($sourceDir) as $file) {
             if (!is_string($file) || !is_file($sourceDir . '/' . $file)) {
                 continue;
@@ -2982,9 +3045,12 @@ class MigratorEngine {
                 $copied++;
             } else {
                 $failed++;
+                if (count($failedFiles) < 20) {
+                    $failedFiles[] = $file; // Only names that matched ROOT_FILES_PATTERN get here.
+                }
             }
         }
-        return array('copied' => $copied, 'failed' => $failed);
+        return array('copied' => $copied, 'failed' => $failed, 'failedFiles' => $failedFiles);
     }
 
     /* Synchronous wrappers (WP-CLI / REST) ---------------------------- */

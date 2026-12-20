@@ -226,7 +226,8 @@ final class RestoreRollback {
      * Deletes every staging folder left in $root, whatever its random suffix.
      */
     public static function purgeStagingDirs(string $root): void {
-        foreach (is_dir($root) ? (array) scandir($root) : array() as $entry) {
+        $entries = is_dir($root) ? @scandir($root) : false; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A folder the host does not let this site list is simply skipped.
+        foreach (is_array($entries) ? $entries : array() as $entry) {
             if (is_string($entry) && strpos($entry, self::STAGING_DIR) === 0) {
                 self::delete($root . '/' . $entry);
             }
@@ -244,7 +245,8 @@ final class RestoreRollback {
      * Deletes every safety-copy folder left in $root, whatever its random suffix.
      */
     public static function purgeOldDirs(string $root): void {
-        foreach (is_dir($root) ? (array) scandir($root) : array() as $entry) {
+        $entries = is_dir($root) ? @scandir($root) : false; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A folder the host does not let this site list is simply skipped.
+        foreach (is_array($entries) ? $entries : array() as $entry) {
             if (!is_string($entry) || strpos($entry, self::OLD_DIR_PREFIX) !== 0) {
                 continue;
             }
@@ -492,8 +494,12 @@ final class RestoreRollback {
         if (!is_dir($dir) || strpos(basename($dir), '.slice-backup-') !== 0) {
             return;
         }
+        $entries = @scandir($dir); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A folder the host does not let this site list is left alone.
+        if (!is_array($entries)) {
+            return;
+        }
         $left = array_diff(
-            (array) scandir($dir),
+            $entries,
             array_merge(array('.', '..'), Storage::PROTECTION_FILES)
         );
         if (count($left) === 0) {
