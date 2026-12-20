@@ -825,6 +825,13 @@ $slice_backup_problems = array_filter(
                             <span class="slicebk-field__label"><?php esc_html_e('Endpoint URL', 'slice-backup'); ?></span>
                             <input type="url" name="endpoint" value="<?php echo esc_attr($slice_backup_cloud['endpoint']); ?>" placeholder="https://minio.example.com:9000">
                         </label>
+                        <label class="slicebk-check" data-cloud-field="endpoint">
+                            <input type="checkbox" name="endpoint_private_ok" value="1" <?php checked(!empty($slice_backup_cloud['endpoint_private_ok'])); ?>>
+                            <span>
+                                <strong><?php esc_html_e('My storage server is on my own network, or uses plain http', 'slice-backup'); ?></strong>
+                                <small><?php esc_html_e('Leave this off for a server on the internet whose address starts with https. Turn it on for an address on a private network, on this server, or without https: the backup then travels over that connection as it is. Cloud metadata addresses are never allowed.', 'slice-backup'); ?></small>
+                            </span>
+                        </label>
                         <label class="slicebk-field" data-cloud-field="region">
                             <span class="slicebk-field__label"><?php esc_html_e('Region', 'slice-backup'); ?></span>
                             <input type="text" name="region" id="slicebk-cloud-region" value="<?php echo esc_attr($slice_backup_cloud['region']); ?>">
@@ -1105,7 +1112,15 @@ $slice_backup_problems = array_filter(
                 </label>
                 <label class="slicebk-field">
                     <span class="slicebk-field__label"><?php esc_html_e('Webhook URL (optional)', 'slice-backup'); ?></span>
-                    <input type="url" name="webhook" value="<?php echo esc_attr($slice_backup_sched['webhook']); ?>" placeholder="https://hooks.slack.com/…">
+                    <?php
+                    /* translators: %s: host name of the saved webhook address. */
+                    $slice_backup_webhook_hint = !empty($slice_backup_sched['webhook_set']) ? sprintf(__('Saved: %s (type a new address to replace it)', 'slice-backup'), (string) $slice_backup_sched['webhook_host']) : 'https://hooks.slack.com/…';
+                    ?>
+                    <input type="url" name="webhook" value="" autocomplete="off" placeholder="<?php echo esc_attr($slice_backup_webhook_hint); ?>">
+                </label>
+                <label class="slicebk-check" data-webhook-clear<?php echo empty($slice_backup_sched['webhook_set']) ? ' hidden' : ''; ?>>
+                    <input type="checkbox" name="clear_webhook" value="1">
+                    <span><?php esc_html_e('Remove the saved webhook address', 'slice-backup'); ?></span>
                 </label>
             </div>
             <p class="slicebk-muted slicebk-small"><?php esc_html_e('Optional: a web address that is sent a short message after every scheduled backup, whether it succeeded or failed. The Email me setting does not apply to it. Works with Slack, Discord, Zapier and similar services.', 'slice-backup'); ?></p>

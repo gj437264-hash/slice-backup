@@ -3,8 +3,9 @@
  * SFTP destination (any SSH server), using the bundled phpseclib library.
  *
  * The server's host key fingerprint is pinned when the admin tests the connection and saves
- * the settings; no login is tried before that, and later connections to a server with a different key are refused,
- * which protects against man-in-the-middle attacks.
+ * the settings. The first test of a new server only fetches and shows the fingerprint: no password
+ * or key is sent until the admin has seen it and tests again. Later connections to a server with a
+ * different key are refused, which protects against man-in-the-middle attacks.
  *
  * @package SliceBackup
  */
@@ -110,7 +111,10 @@ final class SftpDestination implements Destination {
         // The password or key is only sent to a server whose host key was confirmed. The first time, the
         // admin sees the fingerprint after "Test connection" and keeps it by saving the settings; a
         // backup, a restore or a test of another host never trusts a new server on its own.
-        if ($pinned === '' && empty($this->config['sftp_trust_new'])) {
+        if ($pinned === '') {
+            if (!empty($this->config['sftp_reveal_only'])) {
+                throw new SftpUnconfirmed($this->fingerprint); // The test shows it to the admin; nothing is sent.
+            }
             throw new \RuntimeException(
                 esc_html__('This SFTP server\'s identity has not been confirmed yet, so no login was tried. Click "Test connection", check the fingerprint it shows, then save the settings.', 'slice-backup')
             );
@@ -180,7 +184,7 @@ final class SftpDestination implements Destination {
         }
         return sprintf(
             /* translators: 1: host, 2: fingerprint. */
-            __('Connected to %1$s. Writing, listing and deleting files all work. Server fingerprint %2$s is now trusted.', 'slice-backup'),
+            __('Connected to %1$s. Writing, listing and deleting files all work. Server fingerprint: %2$s.', 'slice-backup'),
             (string) $this->config['sftp_host'],
             $this->fingerprint
         );

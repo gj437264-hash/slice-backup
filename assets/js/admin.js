@@ -1857,6 +1857,19 @@
 				cfg.settings = res.settings;
 				cfg.cloudReady = res.cloudReady;
 				if (section === 'schedule') {
+					// The saved webhook address is never sent to the page: show that one exists, and where.
+					var hook = $('input[name="webhook"]', form);
+					var clearRow = $('[data-webhook-clear]', form);
+					if (hook) {
+						hook.value = '';
+						hook.placeholder = res.settings.schedule.webhook_set
+							? sprintf(__('Saved: %s (type a new address to replace it)', D), res.settings.schedule.webhook_host)
+							: 'https://hooks.slack.com/…';
+					}
+					if (clearRow) {
+						clearRow.hidden = !res.settings.schedule.webhook_set;
+						$$('input', clearRow).forEach(function (box) { box.checked = false; });
+					}
 					$('#slicebk-next-run').textContent = res.nextRun ? new Date(res.nextRun * 1000).toLocaleString() : __('Not scheduled', D);
 					$('#slicebk-schedule-now').disabled = !res.settings.schedule.enabled;
 				}
@@ -1925,8 +1938,14 @@
 			out.className = 'slicebk-test-result';
 			out.textContent = __('Testing…', D);
 			request('slice_backup_cloud_test', data).then(function (res) {
-				out.className = 'slicebk-test-result is-ok';
-				out.textContent = res.message + (res.fingerprint ? ' ' + __('Save the settings to keep trusting this server.', D) : '');
+				if (res.confirm) {
+					// A new server: only its fingerprint was fetched, nothing was sent to it. A second click logs in.
+					out.className = 'slicebk-test-result';
+					out.textContent = res.message;
+				} else {
+					out.className = 'slicebk-test-result is-ok';
+					out.textContent = res.message + (res.fingerprint ? ' ' + __('Save the settings to keep trusting this server.', D) : '');
+				}
 				if (res.fingerprint) {
 					$('#slicebk-sftp-fingerprint').value = res.fingerprint;
 				}
@@ -1938,6 +1957,19 @@
 			});
 		});
 	}
+
+	// A fingerprint that was shown for one server is forgotten when the server or port changes.
+	['sftp_host', 'sftp_port'].forEach(function (name) {
+		var field = $('input[name="' + name + '"]');
+		if (field) {
+			field.addEventListener('input', function () {
+				var hidden = $('#slicebk-sftp-fingerprint');
+				if (hidden) {
+					hidden.value = '';
+				}
+			});
+		}
+	});
 
 	function syncSftpAuth() {
 		var chosen = $('input[name="sftp_auth"]:checked');

@@ -3,7 +3,7 @@
  * Plugin Name:       Slice Backup – Backup, Restore & Migration
  * Plugin URI:        https://gj437264-hash.github.io/slice-backup-main/
  * Description:       Back up, restore and migrate WordPress in small resumable steps — encrypted, scheduled, and sent to your own cloud storage, SFTP server, Dropbox or another site.
- * Version:           2.3.0
+ * Version:           2.4.0
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            Ganesh Jadhav & Team
@@ -23,7 +23,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('SLICE_BACKUP_VERSION', '2.3.0');
+define('SLICE_BACKUP_VERSION', '2.4.0');
 define('SLICE_BACKUP_FILE', __FILE__);
 define('SLICE_BACKUP_PATH', plugin_dir_path(__FILE__));
 define('SLICE_BACKUP_URL', plugin_dir_url(__FILE__));
@@ -60,6 +60,7 @@ require_once SLICE_BACKUP_PATH . 'includes/class-vendor.php';
 require_once SLICE_BACKUP_PATH . 'includes/interface-destination.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-s3-client.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-s3-destination.php';
+require_once SLICE_BACKUP_PATH . 'includes/class-sftp-unconfirmed.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-sftp-destination.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-dropbox-error.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-dropbox-destination.php';

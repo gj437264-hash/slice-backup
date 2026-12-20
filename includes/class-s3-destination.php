@@ -28,6 +28,8 @@ final class S3Destination implements Destination {
     private $label;
     /** @var string */
     private $bucket;
+    /** @var bool */
+    private $plainHttp = false;
 
     /**
      * @param array<string, mixed> $config Cloud settings with decrypted secrets.
@@ -64,8 +66,17 @@ final class S3Destination implements Destination {
             throw new \InvalidArgumentException(esc_html__('The storage endpoint is not a valid URL.', 'slice-backup'));
         }
 
-        $this->bucket = trim((string) $config['bucket']);
-        $this->label  = (string) $provider['label'];
+        $bucket = trim((string) $config['bucket']);
+        if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{1,62}$/', $bucket) !== 1) {
+            throw new \InvalidArgumentException(esc_html__('The bucket name can only hold letters, numbers, dots, hyphens and underscores (2 to 63 characters).', 'slice-backup'));
+        }
+        if ($isCustom) {
+            self::assertEndpointAllowed($endpoint, !empty($config['endpoint_private_ok']));
+        }
+
+        $this->bucket    = $bucket;
+        $this->plainHttp = stripos($endpoint, 'http://') === 0;
+        $this->label     = (string) $provider['label'];
         $this->prefix = Cloud::prefix($config);
         $this->client = new S3Client(
             $endpoint,
@@ -75,6 +86,95 @@ final class S3Destination implements Destination {
             (string) $config['secret_key'],
             $isCustom ? !empty($config['path_style']) : (bool) $provider['pathStyle']
         );
+    }
+
+    /**
+     * Whether an endpoint needs the admin's explicit OK: plain http, or an address on this server or
+     * a private network. Internet addresses over https never do.
+     */
+    public static function endpointNeedsPrivateOk(string $endpoint): bool {
+        $parts = wp_parse_url($endpoint);
+        if (!is_array($parts) || empty($parts['host'])) {
+            return false; // Not a usable address: refused elsewhere.
+        }
+        return strtolower((string) ($parts['scheme'] ?? '')) !== 'https' || self::hostIsPrivate((string) $parts['host']);
+    }
+
+    /**
+     * Addresses that are never a storage server: cloud metadata services (169.254.0.0/16, fe80::/10),
+     * "this host" (0.0.0.0, ::) and the metadata names. Refused whatever the settings say.
+     */
+    public static function hostIsForbidden(string $host): bool {
+        $ip = self::hostAddress($host);
+        if ($ip === '') {
+            $name = strtolower(trim($host, '[].'));
+            return $name === 'metadata.google.internal' || $name === 'metadata';
+        }
+        if (strpos($ip, ':') === false) {
+            $long = ip2long($ip);
+            return $long !== false && ((($long >> 16) & 0xFFFF) === 0xA9FE || ($long >> 24) === 0); // 169.254/16 and 0/8
+        }
+        $packed = inet_pton($ip);
+        if ($packed === false) {
+            return true;
+        }
+        $mapped = strlen($packed) === 16 && substr($packed, 0, 12) === str_repeat("\0", 10) . "\xFF\xFF";
+        if ($mapped) {
+            return self::hostIsForbidden(implode('.', array_map('ord', str_split(substr($packed, 12)))));
+        }
+        return $packed === str_repeat("\0", 16) || (ord($packed[0]) === 0xFE && (ord($packed[1]) & 0xC0) === 0x80);
+    }
+
+    /**
+     * Loopback, private, reserved and local-looking hosts (a name is resolved once).
+     */
+    public static function hostIsPrivate(string $host): bool {
+        static $answers = array(); // One lookup per host per request: this runs every time the destination is built.
+        if (isset($answers[$host])) {
+            return $answers[$host];
+        }
+        $answers[$host] = self::lookupPrivate($host);
+        return $answers[$host];
+    }
+
+    private static function lookupPrivate(string $host): bool {
+        $ip = self::hostAddress($host);
+        if ($ip === '') {
+            $name = strtolower(trim($host, '[].'));
+            if ($name === 'localhost' || strpos($name, '.') === false || preg_match('/\.(?:localhost|local|internal|lan|home\.arpa|intranet|corp)$/', $name) === 1) {
+                return true;
+            }
+            $resolved = gethostbyname($name);
+            if ($resolved === $name || filter_var($resolved, FILTER_VALIDATE_IP) === false) {
+                return false; // Does not resolve here; the request will say so.
+            }
+            $ip = $resolved;
+        }
+        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false || self::hostIsForbidden($ip);
+    }
+
+    /**
+     * The IP address a host is written as, or '' for a name.
+     */
+    private static function hostAddress(string $host): string {
+        $host = trim($host, '[]');
+        return filter_var($host, FILTER_VALIDATE_IP) !== false ? $host : '';
+    }
+
+    /**
+     * @throws \InvalidArgumentException When the endpoint may not be used.
+     */
+    private static function assertEndpointAllowed(string $endpoint, bool $privateOk): void {
+        $parts = wp_parse_url($endpoint);
+        if (!is_array($parts) || empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
+            throw new \InvalidArgumentException(esc_html__('The endpoint must be a plain address such as https://minio.example.com:9000, without a user name or password in it.', 'slice-backup'));
+        }
+        if (self::hostIsForbidden((string) $parts['host'])) {
+            throw new \InvalidArgumentException(esc_html__('This address belongs to a cloud metadata service or to "this host" and cannot be used as a storage endpoint.', 'slice-backup'));
+        }
+        if (!$privateOk && self::endpointNeedsPrivateOk($endpoint)) {
+            throw new \InvalidArgumentException(esc_html__('This endpoint uses plain http, or an address on this server or a private network. If that is your own storage server, tick "My storage server is on my own network, or uses plain http" and save.', 'slice-backup'));
+        }
     }
 
     public function test(): string {
@@ -90,12 +190,16 @@ final class S3Destination implements Destination {
         if (!$found) {
             throw new \RuntimeException(esc_html__('The test file was written but did not show up in the bucket listing. Check the key\'s list permission.', 'slice-backup'));
         }
-        return sprintf(
+        $message = sprintf(
             /* translators: 1: provider name, 2: bucket name. */
             __('Connected to %1$s bucket "%2$s". Writing, listing and deleting files all work.', 'slice-backup'),
             $this->label,
             $this->bucket
         );
+        if ($this->plainHttp) {
+            $message .= ' ' . __('Note: this endpoint uses plain http, so the backups travel without encryption on the way. Encrypt them under Settings > Encryption.', 'slice-backup');
+        }
+        return $message;
     }
 
     public function listBundles(): array {

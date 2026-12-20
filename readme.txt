@@ -4,7 +4,7 @@ Tags: backup, migration, restore, cloud backup, encryption
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.3.0
+Stable tag: 2.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -59,8 +59,8 @@ Important: if the passphrase of an encrypted backup is lost, the backup cannot b
 
 = Your own cloud storage =
 
-* **S3-compatible:** Amazon S3, Cloudflare R2, Google Cloud Storage (HMAC keys), Wasabi, Backblaze B2, DigitalOcean Spaces, MinIO and other S3-compatible servers.
-* **SFTP / SSH:** password or private key. Confirm the server's host key with "Test connection" and save: no login is tried before that, and the connection is refused if the key changes.
+* **S3-compatible:** Amazon S3, Cloudflare R2, Google Cloud Storage (HMAC keys), Wasabi, Backblaze B2, DigitalOcean Spaces, MinIO and other S3-compatible servers (an endpoint on plain http or a private network needs a tick box, and cloud metadata addresses are never accepted).
+* **SFTP / SSH:** password or private key. The first "Test connection" to a new server only shows its host key fingerprint; click it again to log in, then save. No login is tried before you have seen the fingerprint, and the connection is refused if the key changes.
 * **Dropbox:** through a Dropbox app in your own account, limited to its App folder. No app secret is needed.
 
 "Test connection" writes, lists and deletes a test file and shows the provider's own error. Large bundles are uploaded in resumable parts.
@@ -222,6 +222,13 @@ Actions: `slice_backup_before_export`, `slice_backup_after_export`, `slice_backu
 
 == Changelog ==
 
+= 2.4.0 =
+Security release: storage endpoints, SFTP, the webhook and encrypted backups.
+* The webhook address is no longer sent to the Settings page. It is a secret (Slack and Discord keep the key in the address), so the page now only shows that one is saved and which host it is on. Leave the field empty to keep it, type a new address to replace it, or tick "Remove the saved webhook address".
+* SFTP: the first "Test connection" to a new server only fetches and shows its fingerprint; nothing is sent to it. Check the fingerprint with your host, click "Test connection" again to log in, then save. A fingerprint shown for one server is forgotten when you change the host or port.
+* S3-compatible storage with your own endpoint: plain http, an address on this server or a private network, and local-looking names now need you to tick "My storage server is on my own network, or uses plain http". An existing destination that already works that way is ticked for you when you update. Cloud metadata and link-local addresses (169.254.x.x, fe80::), "this host", and addresses with a user name or password in them are never accepted. The bucket name is checked, and the test says so when the endpoint uses plain http.
+* An encrypted backup that this site made can no longer be swapped for a plain file of the same name: the plugin remembers which of its own bundles were encrypted, and refuses to restore (or to download from your cloud account) a plain file under such a name, saying why. A backup uploaded or fetched from elsewhere is not affected.
+
 = 2.3.0 =
 Security release: restoring a bundle you did not make yourself is safer.
 * Restore, storage folder: a bundle's `uploads` folder can no longer bring its own copy of this plugin's storage folder (`wp-content/uploads/slice-backup-temp`). Before, such a copy could be taken for the real storage folder and its job file run by the plugin. The storage folder now carries a marker only this site can write, and a job file must name the job whose folder it is in. A site with a single existing storage folder is adopted automatically; if several unmarked folders are found, the plugin says so instead of guessing.
@@ -282,6 +289,9 @@ Security release. It includes everything in 1.2.0 (Basic and Advanced views, ver
 Older versions are listed in changelog.txt, included with the plugin.
 
 == Upgrade Notice ==
+
+= 2.4.0 =
+The webhook address is no longer shown on the Settings page (leave it empty to keep it), a new SFTP server must be confirmed with a first test before a login is tried, and an S3-compatible endpoint on plain http or a private network needs a tick box (set for you if it already works that way).
 
 = 2.3.0 =
 Security release: a restored bundle can no longer replace the plugin's own storage folder, smuggle PHP into media or translation folders, or run sub-queries in its database values. Update before restoring any bundle you did not make yourself.

@@ -242,6 +242,9 @@ class MigratorEngine {
 
         $path      = Storage::path($filename);
         $encrypted = Crypto::isEncryptedFile($path);
+        if (!$encrypted && Storage::wasEncrypted($filename)) {
+            throw new \InvalidArgumentException(esc_html(Storage::downgradeMessage()));
+        }
         $sealed    = '';
         if ($encrypted) {
             $passphrase = (string) ($options['passphrase'] ?? '');
@@ -1490,6 +1493,9 @@ class MigratorEngine {
                     throw new \RuntimeException(esc_html__('Could not move the finished bundle into the backup folder.', 'slice-backup'));
                 }
                 $job->data['file'] = $final;
+                if (!empty($job->options['encrypt'])) {
+                    Storage::rememberEncrypted($storeName); // So a plain file under this name can be told from the real one later.
+                }
                 self::setProgress($job, __('Saved', 'slice-backup'), 1.0);
                 return true;
 
@@ -2968,6 +2974,11 @@ class MigratorEngine {
                     // keep it only as a label and store the bundle under an unguessable name
                     // of our own. (A bundle this site made already carries a random token.)
                     $job->data['name'] = wp_unique_filename(Storage::dir(), Storage::importName((string) $job->data['name']));
+                }
+                if ($job->type === 'download' && Storage::wasEncrypted((string) $job->data['name']) && !Crypto::isEncryptedFile((string) $job->data['part'])) {
+                    // The copy in the cloud account is not the encrypted file this site uploaded.
+                    wp_delete_file((string) $job->data['part']);
+                    throw new \RuntimeException(esc_html(Storage::downgradeMessage()));
                 }
                 $final = Storage::dir() . '/' . $job->data['name'];
                 if (!@rename((string) $job->data['part'], $final)) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.rename_rename

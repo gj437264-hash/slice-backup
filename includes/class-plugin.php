@@ -300,6 +300,7 @@ final class Plugin {
                 'endpoint'          => '',
                 'account_id'        => '',
                 'path_style'        => true,
+                'endpoint_private_ok' => false,
                 'path'              => 'slice-backup/' . sanitize_title($host !== '' ? $host : 'site'),
                 'auto_upload'       => false,
                 'delete_local'      => false,
@@ -423,6 +424,9 @@ final class Plugin {
                 $s['cloud']['endpoint']     = esc_url_raw((string) ($input['endpoint'] ?? ''));
                 $s['cloud']['account_id']   = sanitize_text_field((string) ($input['account_id'] ?? ''));
                 $s['cloud']['path_style']   = $bool('path_style');
+                if (array_key_exists('endpoint_private_ok', $input)) { // Left as it is when a client does not send it.
+                    $s['cloud']['endpoint_private_ok'] = $bool('endpoint_private_ok');
+                }
                 $s['cloud']['path']         = trim(sanitize_text_field((string) ($input['path'] ?? '')), '/');
                 $s['cloud']['auto_upload']  = $bool('auto_upload');
                 $s['cloud']['delete_local'] = $bool('delete_local');
@@ -481,6 +485,9 @@ final class Plugin {
                 $notifyOn  = sanitize_key((string) ($input['notify_on'] ?? 'failure'));
                 $email     = sanitize_email((string) ($input['notify_email'] ?? ''));
                 $webhook   = esc_url_raw((string) ($input['webhook'] ?? ''));
+                if ($webhook === '' && !$bool('clear_webhook')) {
+                    $webhook = (string) $s['schedule']['webhook']; // Left empty: keep the saved address (the screen never shows it).
+                }
 
                 $s['schedule'] = array(
                     'enabled'      => $bool('enabled'),
@@ -542,7 +549,13 @@ final class Plugin {
         $s['cloud']['has_sftp_key']      = $has((string) $s['cloud']['sftp_key_sealed']);
         $s['cloud']['dropbox_connected'] = $has((string) $s['cloud']['dropbox_refresh_sealed']);
         $s['peer']['has_key']            = $has((string) $s['peer']['secret_sealed']) && (int) $s['peer']['expires'] > time();
+        // The webhook address is a bearer secret (Slack and Discord put the key in the path): the screen
+        // learns only that one is saved, and which host it is on.
+        $webhookUrl                    = (string) $s['schedule']['webhook'];
+        $s['schedule']['webhook_set']  = $webhookUrl !== '';
+        $s['schedule']['webhook_host'] = $webhookUrl !== '' ? (string) wp_parse_url($webhookUrl, PHP_URL_HOST) : '';
         unset(
+            $s['schedule']['webhook'],
             $s['encryption']['passphrase_sealed'],
             $s['cloud']['secret_key_sealed'],
             $s['cloud']['sftp_password_sealed'],
@@ -632,7 +645,13 @@ final class Plugin {
             return;
         }
 
-        // Future data migrations between versions go here.
+        // 2.4: an S3-compatible endpoint on plain http or on a private network needs the admin's explicit OK. A
+        // destination that already works that way keeps working.
+        $s = self::settings();
+        if ((string) $s['cloud']['provider'] === 'minio' && empty($s['cloud']['endpoint_private_ok']) && S3Destination::endpointNeedsPrivateOk((string) $s['cloud']['endpoint'])) {
+            $s['cloud']['endpoint_private_ok'] = true;
+            update_site_option(self::OPTION_SETTINGS, $s);
+        }
 
         update_site_option(self::OPTION_DB_VERSION, SLICE_BACKUP_VERSION);
     }

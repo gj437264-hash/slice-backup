@@ -339,6 +339,10 @@ final class AjaxController {
 
             $manifest = Storage::summarizeManifest($raw);
 
+            if (!$encrypted && Storage::wasEncrypted($name)) {
+                $warnings[] = Storage::downgradeMessage();
+            }
+
             if ($manifest === null) {
                 $warnings[] = __('This file has no bundle.json manifest, so its contents and source site are unknown. It may not be a Slice Backup bundle.', 'slice-backup');
             } else {
@@ -487,6 +491,10 @@ final class AjaxController {
             // the value was saved for: it is never sent to a different one.
             $sameServer = $host === (string) $saved['sftp_host'] && $port === (int) $saved['sftp_port'];
             $sameTarget = sanitize_key(self::post('provider')) === (string) $saved['provider'] && self::url('endpoint') === (string) $saved['endpoint'];
+            $shownFingerprint = self::post('sftp_fingerprint');
+            if (preg_match('#^SHA256:[A-Za-z0-9+/]{43}$#', $shownFingerprint) !== 1) {
+                $shownFingerprint = '';
+            }
             $secret = static function (string $field) use ($saved, $sameServer, $sameTarget): string {
                 $value = self::secret($field);
                 if ($value !== '') {
@@ -504,6 +512,7 @@ final class AjaxController {
                 'endpoint'         => self::url('endpoint'),
                 'account_id'       => sanitize_text_field(self::post('account_id')),
                 'path_style'       => self::flag('path_style', true),
+                'endpoint_private_ok' => self::flag('endpoint_private_ok'),
                 'path'             => sanitize_text_field(self::post('path')),
                 'sftp_host'        => $host,
                 'sftp_port'        => $port,
@@ -513,7 +522,8 @@ final class AjaxController {
                 'sftp_key'         => $secret('sftp_key'),
                 'sftp_key_pass'    => $secret('sftp_key_pass'),
                 // A changed host must be verified from scratch.
-                'sftp_fingerprint' => ($host === $saved['sftp_host'] && $port === (int) $saved['sftp_port'] && !self::flag('sftp_forget_key')) ? (string) $saved['sftp_fingerprint'] : '',
+                // The saved fingerprint for the same server; otherwise the one the admin was shown by the first test.
+                'sftp_fingerprint' => ($sameServer && !self::flag('sftp_forget_key') && (string) $saved['sftp_fingerprint'] !== '') ? (string) $saved['sftp_fingerprint'] : $shownFingerprint,
                 'dropbox_app_key'  => sanitize_text_field(self::post('dropbox_app_key')),
                 'dropbox_refresh'  => (string) $saved['dropbox_refresh'],
                 'dropbox_account'  => (string) $saved['dropbox_account'],

@@ -224,9 +224,22 @@ final class Cloud {
      * @throws \Throwable On failure, with a readable message.
      */
     public static function test(array $config): array {
-        $config['sftp_trust_new'] = true; // Only a test may meet an unconfirmed server: it shows the fingerprint to the admin.
-        $destination = self::destination($config);
-        $message     = $destination->test();
+        // Only a test may meet an unconfirmed server, and then only to show its fingerprint: no login is tried.
+        $config['sftp_reveal_only'] = true;
+        try {
+            $destination = self::destination($config);
+            $message     = $destination->test();
+        } catch (SftpUnconfirmed $e) {
+            return array(
+                'message'     => sprintf(
+                    /* translators: %s: SSH host key fingerprint. */
+                    __('This server presents the fingerprint %s. Nothing was sent to it yet. Check that it is the one your host gives you, then click "Test connection" again to log in.', 'slice-backup'),
+                    $e->fingerprint
+                ),
+                'fingerprint' => $e->fingerprint,
+                'confirm'     => true,
+            );
+        }
         return array(
             'message'     => $message,
             'fingerprint' => $destination instanceof SftpDestination ? $destination->fingerprint : '',
