@@ -262,7 +262,7 @@ final class Peer {
         // The address came from a pasted key: it must not point this server at itself or at a
         // private network (wp_http_validate_url also limits the port).
         if (!self::allowInsecure() && !wp_http_validate_url($url)) {
-            throw PeerError::make(__('The other site\'s address in this key is not a public address (it points to this server, a private network or an unusual port), so it was not contacted.', 'slice-backup'), 0);
+            throw PeerError::make(__('The other site\'s address in this key is not a public address (it points to this server, a private network or an unusual port), so it was not contacted.', 'slice-backup'), 0); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- PeerError::make() escapes the message with esc_html().
         }
 
         $response = wp_remote_post(
@@ -305,7 +305,7 @@ final class Peer {
             }
             $valid = $given !== '' && $secret !== '' && hash_equals(self::responseSignature($secret, $route, $code, $nonce, $text), $given);
             if (!$valid && ($given !== '' || stripos($key['url'], 'https://') !== 0)) {
-                throw PeerError::make(__('The answer from the other site could not be verified (its signature is missing or wrong), so it was not used. Both sites need Slice Backup 2.1 or newer for transfers over plain http.', 'slice-backup'), 0);
+                throw PeerError::make(__('The answer from the other site could not be verified (its signature is missing or wrong), so it was not used. Both sites need Slice Backup 2.1 or newer for transfers over plain http.', 'slice-backup'), 0); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- PeerError::make() escapes the message with esc_html().
             }
             return array('code' => $code, 'json' => $isJson ? $json : array(), 'body' => $text);
         }
