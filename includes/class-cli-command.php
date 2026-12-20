@@ -160,6 +160,9 @@ final class CliCommand {
      * [--isolate]
      * : Deactivate restored plugins that cannot run on this PHP version, and switch from an incompatible restored theme to one that is already installed. Off by default: without it, incompatible plugins and themes are only listed in the report.
      *
+     * [--allow-damaged]
+     * : Restore even if the backup failed verification, no longer matches its checksum, or its database could not be imported completely. Off by default: the restore stops before anything on the live site is changed.
+     *
      * [--passphrase=<passphrase>]
      * : Passphrase of an encrypted (.slicebk) bundle. Defaults to the saved passphrase.
      *
@@ -189,6 +192,7 @@ final class CliCommand {
             'old_url'           => (string) ($assocArgs['old-url'] ?? ''),
             'new_url'           => (string) ($assocArgs['new-url'] ?? ''),
             'isolate_conflicts' => (bool) \WP_CLI\Utils\get_flag_value($assocArgs, 'isolate', false),
+            'allow_damaged'     => (bool) \WP_CLI\Utils\get_flag_value($assocArgs, 'allow-damaged', false),
             'passphrase'        => (string) ($assocArgs['passphrase'] ?? ''),
         );
         foreach (MigratorEngine::COMPONENTS as $key) {

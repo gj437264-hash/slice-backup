@@ -576,6 +576,13 @@ $slice_backup_problems = array_filter(
                                 </small>
                             </span>
                         </label>
+                        <label class="slicebk-check slicebk-check--boxed">
+                            <input type="checkbox" name="allow_damaged" value="1">
+                            <span>
+                                <strong><?php esc_html_e('Restore even if the backup looks damaged', 'slice-backup'); ?></strong>
+                                <small><?php esc_html_e('Off by default. A backup that failed its check, no longer matches its checksum, or whose database cannot be imported completely is normally refused before anything on the live site is changed. If you tick this, the restore goes ahead anyway; the site may stop working, and "Undo this restore" needs a working site.', 'slice-backup'); ?></small>
+                            </span>
+                        </label>
                     </div>
                     </div><!-- #slicebk-restore-adv -->
 

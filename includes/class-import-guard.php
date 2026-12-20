@@ -28,6 +28,15 @@ if (!defined('ABSPATH')) {
  */
 final class ImportGuard {
     /**
+     * WordPress's own tables (single site and network), without the table prefix.
+     */
+    private const CORE_TABLES = array(
+        'options', 'posts', 'postmeta', 'users', 'usermeta', 'terms', 'term_taxonomy', 'term_relationships',
+        'termmeta', 'comments', 'commentmeta', 'links', 'blogs', 'blogmeta', 'blog_versions',
+        'registration_log', 'signups', 'site', 'sitemeta',
+    );
+
+    /**
      * Whether the statement is one the dumper writes, and writes only to a table whose name
      * starts with $stagePrefix. The statement must already have its table prefix rewritten.
      */
@@ -67,6 +76,31 @@ final class ImportGuard {
         }
 
         return false;
+    }
+
+    /**
+     * Whether a statement that failed or was skipped leaves the staged database incomplete in a
+     * way that must stop the restore: it builds or fills one of WordPress's own tables (options,
+     * posts, users ...), or the table it names cannot be read. A failure on another table (a
+     * plugin table this server does not support) is only reported, as before.
+     *
+     * The statement must already have its table prefix rewritten to $stagePrefix.
+     */
+    public static function isCritical(string $sql, string $stagePrefix): bool {
+        if (preg_match('/^(?:CREATE TABLE|INSERT INTO)\s/', $sql) !== 1) {
+            return false; // Only statements that create or fill a table lose data.
+        }
+        if (preg_match('/^(?:CREATE TABLE|INSERT INTO)\s+`([^`]+)`/', $sql, $m) !== 1) {
+            return true; // The table name cannot be read: the statement is damaged.
+        }
+        $name = (string) $m[1];
+        if ($stagePrefix !== '' && strpos($name, $stagePrefix) === 0) {
+            $name = substr($name, strlen($stagePrefix));
+        }
+        if (preg_match('/^[A-Za-z0-9_$]+$/', $name) !== 1) {
+            return true; // Not a possible table name: damaged.
+        }
+        return preg_match('/^(?:[0-9]+_)?(?:' . implode('|', self::CORE_TABLES) . ')$/', $name) === 1;
     }
 
     /**

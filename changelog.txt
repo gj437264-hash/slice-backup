@@ -7,6 +7,7 @@ Restores on hosts that manage WordPress for you.
 * The restore report names each server config file or must-use plugin file that could not be written, with what to do about it. A part that was left out is listed under "Not restored" with the steps to upload it by hand from the backup.
 * Restore log lines can no longer be split into several lines by a name that came from a bundle.
 * A folder the host does not let this site list no longer produces a PHP warning when a restore tidies up its helper folders.
+* A damaged backup can no longer break the site. If a backup failed its verification check, no longer matches its checksum, or its database cannot be imported completely (a table WordPress needs could not be built or filled, or the database file is cut off), the restore now stops before anything on the live site is changed and says why. Before, it carried on and swapped the half-imported database in, which could leave the site unable to start. To restore such a backup anyway, tick "Restore even if the backup looks damaged" under Advanced options (WP-CLI: `--allow-damaged`); a restore started by another site never does.
 
 = 2.1.0 =
 Follow-up security release.

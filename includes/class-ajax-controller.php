@@ -172,6 +172,7 @@ final class AjaxController {
                         'old_network_domain' => sanitize_text_field(self::post('old_network_domain')),
                         'new_network_domain' => sanitize_text_field(self::post('new_network_domain')),
                         'isolate_conflicts'  => self::flag('isolate_conflicts', false),
+                        'allow_damaged'      => self::flag('allow_damaged', false),
                         'passphrase'         => self::secret('passphrase'),
                     );
                     foreach (MigratorEngine::COMPONENTS as $key) {

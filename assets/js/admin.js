@@ -1542,6 +1542,7 @@
 					old_url: oldUrl,
 					new_url: newUrl,
 					isolate_conflicts: restoreForm.isolate_conflicts.checked,
+					allow_damaged: restoreForm.allow_damaged ? restoreForm.allow_damaged.checked : false,
 					passphrase: state.passphrase
 				};
 				if (restoreForm.old_network_domain) {

@@ -229,6 +229,7 @@ Restores on hosts that manage WordPress for you.
 * The restore report names each server config file or must-use plugin file that could not be written, with what to do about it. A part that was left out is listed under "Not restored" with the steps to upload it by hand from the backup.
 * Restore log lines can no longer be split into several lines by a name that came from a bundle.
 * A folder the host does not let this site list no longer produces a PHP warning when a restore tidies up its helper folders.
+* A damaged backup can no longer break the site. If a backup failed its verification check, no longer matches its checksum, or its database cannot be imported completely (a table WordPress needs could not be built or filled, or the database file is cut off), the restore now stops before anything on the live site is changed and says why. Before, it carried on and swapped the half-imported database in, which could leave the site unable to start. To restore such a backup anyway, tick "Restore even if the backup looks damaged" under Advanced options (WP-CLI: `--allow-damaged`); a restore started by another site never does.
 
 = 2.1.0 =
 Follow-up security release.
@@ -271,7 +272,7 @@ Older versions are listed in changelog.txt, included with the plugin.
 == Upgrade Notice ==
 
 = 2.2.0 =
-Restores on managed hosting: parts of a restore whose folder the host does not let the site write are left out up front, with the reason, instead of failing halfway.
+Restores on managed hosting: parts of a restore whose folder the host does not let the site write are left out up front, with the reason, instead of failing halfway. A restore of a damaged backup now stops before anything is changed (an option on the restore screen lets you restore it anyway).
 
 = 2.1.0 =
 Site-to-site answers are now signed, your Slice Backup settings are no longer put in bundles or replaced by a restore, and SFTP servers must be confirmed with "Test connection" before a login is tried (re-test and save an existing SFTP destination once).

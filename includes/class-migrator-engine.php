@@ -305,6 +305,8 @@ class MigratorEngine {
                 'filename'           => $filename,
                 'want'               => $want,
                 'isolate'            => self::truthy($options['isolate_conflicts'] ?? false),
+                // Off unless the administrator asks for it (restore screen or --allow-damaged); never set at another site's request.
+                'allowDamaged'       => self::truthy($options['allow_damaged'] ?? false),
                 'old_url'            => esc_url_raw((string) ($options['old_url'] ?? '')),
                 'new_url'            => esc_url_raw((string) ($options['new_url'] ?? '')),
                 'old_network_domain' => sanitize_text_field((string) ($options['old_network_domain'] ?? '')),
@@ -1861,6 +1863,9 @@ class MigratorEngine {
             // not just its first table name.
             if (!ImportGuard::allows($sql, $stagePrefix)) {
                 $state['skipped'] = (int) ($state['skipped'] ?? 0) + 1;
+                if (ImportGuard::isCritical($sql, $stagePrefix)) {
+                    $state['critical'] = (int) ($state['critical'] ?? 0) + 1;
+                }
                 if ((int) $state['skipped'] <= 20) {
                     // Only the first words are logged: a row of data must not end up in the report.
                     RestoreLog::add($job, RestoreLog::WARNING, __('A statement in the database file was skipped because it is not one that Slice Backup writes for a table of the bundle.', 'slice-backup'), array('statement' => substr((string) preg_replace('/\s+/', ' ', substr($sql, 0, 60)), 0, 40)));
@@ -1895,6 +1900,9 @@ class MigratorEngine {
                     $state['replayed'] = (int) ($state['replayed'] ?? 0) + 1;
                 } else {
                     $state['errors']++;
+                    if (ImportGuard::isCritical($sql, $stagePrefix)) {
+                        $state['critical'] = (int) ($state['critical'] ?? 0) + 1;
+                    }
                     if (count($state['errorSamples']) < 5) {
                         $state['errorSamples'][] = substr($error, 0, 300);
                     }
@@ -1921,6 +1929,7 @@ class MigratorEngine {
 
         if ($eof && trim($query) !== '') {
             $state['errors']++;
+            $state['truncated']      = true;
             $state['errorSamples'][] = __('The database file ended in the middle of a statement. The bundle may be truncated.', 'slice-backup');
         }
 
@@ -1937,6 +1946,29 @@ class MigratorEngine {
         }
 
         $wpdb->set_sql_mode();
+
+        // A table WordPress needs that could not be built or filled, or a database file that stops in the
+        // middle of a statement, means the staged copy is incomplete. Swapping it in would break the site
+        // (and an undo needs a working site), so the restore stops here, before anything live is touched.
+        $incomplete = (int) ($state['critical'] ?? 0) + (!empty($state['truncated']) ? 1 : 0);
+        if ($incomplete > 0) {
+            if (empty($job->options['allowDamaged'])) {
+                throw new \RuntimeException(esc_html(sprintf(
+                    /* translators: %d: number of database statements that could not be restored. */
+                    _n(
+                        'The database in this backup could not be restored completely (%d statement for one of WordPress\'s own tables failed or was left out), so the backup is probably damaged. The restore was stopped and nothing on the live site was changed. Download the backup again or use another one. To restore it anyway, tick Restore even if the backup looks damaged under Advanced options (WP-CLI: --allow-damaged).',
+                        'The database in this backup could not be restored completely (%d statements for WordPress\'s own tables failed or were left out), so the backup is probably damaged. The restore was stopped and nothing on the live site was changed. Download the backup again or use another one. To restore it anyway, tick Restore even if the backup looks damaged under Advanced options (WP-CLI: --allow-damaged).',
+                        $incomplete,
+                        'slice-backup'
+                    ),
+                    $incomplete
+                )));
+            }
+            $note = __('The database in this backup could not be restored completely, and it is being swapped in anyway because you chose to restore a damaged backup. The site may not work; Undo this restore puts the previous database back.', 'slice-backup');
+            $job->warnings[] = $note;
+            RestoreLog::add($job, RestoreLog::WARNING, $note, array('statements' => $incomplete));
+        }
+
         if ($sourcePrefix !== $targetPrefix) {
             self::renamePrefixedKeys($sourcePrefix, $targetPrefix, $stagePrefix);
             $job->data['summary']['notes'][] = sprintf(
@@ -2736,8 +2768,8 @@ class MigratorEngine {
 
     /**
      * Restore, first step: compares the stored bundle with the result recorded when it was
-     * verified. A difference is a warning, not a stop: the user may still want the restore,
-     * and everything after this step is staged and can be undone.
+     * verified. A difference stops the restore before anything is imported unless the user chose to restore a damaged backup,
+     * in which case it is a warning, and everything after this step is staged and can be undone.
      *
      * @param array<string, mixed> $state
      */
@@ -2763,11 +2795,18 @@ class MigratorEngine {
         }
 
         $warning = '';
+        $stop    = '';
         if ($record['level'] === 'failed') {
-            $warning = __('This backup failed verification when it was created, so it may be incomplete or damaged. The restore continues, and the swap can be undone.', 'slice-backup');
+            $stop    = __('This backup failed verification when it was created, so it may be incomplete or damaged.', 'slice-backup');
+            $warning = __('This backup failed verification when it was created, so it may be incomplete or damaged. The restore continues because you chose to restore a damaged backup, and the swap can be undone.', 'slice-backup');
         }
         if ($changed) {
-            $warning = __('This file no longer matches the checksum recorded when the backup was verified, so it was changed or damaged since then. The restore continues, and the swap can be undone.', 'slice-backup');
+            $stop    = __('This file no longer matches the checksum recorded when the backup was verified, so it was changed or damaged since then.', 'slice-backup');
+            $warning = __('This file no longer matches the checksum recorded when the backup was verified, so it was changed or damaged since then. The restore continues because you chose to restore a damaged backup, and the swap can be undone.', 'slice-backup');
+        }
+        if ($stop !== '' && empty($job->options['allowDamaged'])) {
+            // Stop before anything is imported: nothing on the live site has been touched yet.
+            throw new \RuntimeException(esc_html($stop . ' ' . __('The restore was stopped and nothing on the live site was changed. Download the backup again or use another one. To restore it anyway, tick Restore even if the backup looks damaged under Advanced options (WP-CLI: --allow-damaged).', 'slice-backup')));
         }
         if ($warning !== '') {
             $job->warnings[] = $warning;
