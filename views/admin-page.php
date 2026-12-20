@@ -668,7 +668,7 @@ $slice_backup_problems = array_filter(
                             <a class="button" href="<?php echo esc_url(add_query_arg(array('action' => 'slice_backup_urlcheck_csv', 'nonce' => wp_create_nonce('slice_backup_download')), admin_url('admin-ajax.php'))); ?>"><span class="dashicons dashicons-download" aria-hidden="true"></span> <?php esc_html_e('Download the full list (CSV)', 'slice-backup'); ?></a>
                         </p>
                         <?php foreach ($slice_backup_sets as $slice_backup_class => $slice_backup_title) : ?>
-                            <?php $slice_backup_list = UrlCheck::rows((string) $slice_backup_uc['bundle'], $slice_backup_class, 50); ?>
+                            <?php $slice_backup_list = \SliceBackup\UrlCheck::rows((string) $slice_backup_uc['bundle'], $slice_backup_class, 50); ?>
                             <?php if (!empty($slice_backup_list)) : ?>
                                 <h3 class="slicebk-subtitle"><?php echo esc_html($slice_backup_title . ' (' . number_format_i18n((int) $slice_backup_cn[$slice_backup_class]) . ')'); ?></h3>
                                 <table class="widefat striped slicebk-table">

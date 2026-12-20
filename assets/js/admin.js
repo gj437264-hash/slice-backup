@@ -908,7 +908,7 @@
 			var nameCell = el('td', {}, [
 				el('strong', { className: 'slicebk-filename', text: row.name }),
 				el('span', { className: 'slicebk-muted slicebk-small slicebk-block' }, [
-					b ? (m ? (fromHere ? __('This site', D) : sprintf(__('From %s', D), source)) : (encrypted ? __('Encrypted', D) : __('Unknown source', D))) : __('Only in cloud storage', D)
+					b ? (m ? (fromHere ? __('This site', D) : sprintf(__('From %s', D), source)) : (encrypted ? __('Unlock to see', D) : __('Unknown source', D))) : __('Only in cloud storage', D)
 				])
 			]);
 			var badges = el('span', { className: 'slicebk-chips' });

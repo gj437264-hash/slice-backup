@@ -349,7 +349,18 @@ final class Verifier {
         }
 
         $result = self::evaluate($failed, array('hasDb' => $hasDb, 'encrypted' => $encrypted, 'skipped' => $skipped, 'remote' => 'na'));
+        // A passphrase that does not open the file says nothing about the backup itself, so it must not replace
+        // an earlier good result (a damaged encrypted file looks the same, but a typing mistake is far more likely).
+        $unopened = false;
+        foreach ($failed as $item) {
+            if (($item['code'] ?? '') === 'encryption') {
+                $unopened = true;
+            }
+        }
         try {
+            if ($unopened) {
+                throw new \RuntimeException('Not stored.');
+            }
             self::writeSidecar(
                 $bundle,
                 array(
@@ -512,7 +523,7 @@ final class Verifier {
         if (!is_string($json)) {
             return;
         }
-        Storage::filesystem()->put_contents(self::sidecarPath($bundle), $json, FS_CHMOD_FILE);
+        Storage::filesystem()->put_contents(self::sidecarPath($bundle), $json, defined('FS_CHMOD_FILE') ? FS_CHMOD_FILE : 0644);
     }
 
     public static function deleteSidecar(string $bundle): void {

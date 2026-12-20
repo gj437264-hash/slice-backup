@@ -95,6 +95,14 @@ final class PreUpdate {
             return null; // A new plugin or theme replaces nothing.
         }
         $type = sanitize_key((string) ($extra['type'] ?? ''));
+        if ($type === '') {
+            // WordPress's bulk updates (the Updates screen, WP-CLI) send only the item key, with no "type".
+            if (!empty($extra['plugin'])) {
+                $type = 'plugin';
+            } elseif (!empty($extra['theme'])) {
+                $type = 'theme';
+            }
+        }
         if ($type === 'plugin') {
             $raw  = (string) ($extra['plugin'] ?? '');
             $slug = strpos($raw, '/') !== false ? (string) strtok($raw, '/') : $raw;
@@ -256,7 +264,7 @@ final class PreUpdate {
                 'status' => in_array($status, array('done', 'skipped', 'failed'), true) ? $status : 'failed',
                 'reason' => substr(sanitize_text_field($reason), 0, 200),
                 'bundle' => sanitize_file_name($bundle),
-                'target' => substr(sanitize_text_field($target), 0, 140),
+                'target' => substr(sanitize_text_field($target !== '' ? $target : __('an update', 'slice-backup')), 0, 140),
             )
         );
     }
