@@ -29,6 +29,7 @@ final class Crypto {
     private const CIPHER      = 'aes-256-gcm';
     private const CHUNK       = 1048576;
     private const ITERATIONS  = 310000;
+    private const MAX_ITERATIONS = 5000000;
     private const META_INDEX  = 0xFFFFFFFF;
 
     public static function available(): bool {
@@ -330,6 +331,10 @@ final class Crypto {
         $header = $len > 0 && $len < 65536 ? (string) fread($handle, $len) : ''; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread
         $meta   = json_decode($header, true);
         if (!is_array($meta) || ($meta['cipher'] ?? '') !== self::CIPHER || (int) ($meta['v'] ?? 0) !== 1) {
+            throw new \RuntimeException(esc_html__('Unsupported encrypted bundle format.', 'slice-backup'));
+        }
+        // The count comes from the file: a huge one would keep the server busy for minutes.
+        if ((int) ($meta['iter'] ?? 0) > self::MAX_ITERATIONS) {
             throw new \RuntimeException(esc_html__('Unsupported encrypted bundle format.', 'slice-backup'));
         }
         // phpcs:disable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode

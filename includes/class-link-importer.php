@@ -129,6 +129,8 @@ final class LinkImporter {
                 'user-agent'  => 'Slice Backup for WordPress',
                 'stream'      => true,
                 'filename'    => $target,
+                // Never more than the link said it holds (or, when it did not say, than there is room for).
+                'limit_response_size' => (int) min($size > 0 ? $size + 1048576 : Storage::availableBytes(), PHP_INT_MAX),
             ));
             if (is_wp_error($response)) {
                 throw new \RuntimeException(esc_html(sprintf(
@@ -146,6 +148,10 @@ final class LinkImporter {
                 )));
             }
             $state['offset'] = Storage::filesize($target);
+            if ($size > 0 && (float) $state['offset'] > $size + 1048576) {
+                wp_delete_file($target);
+                throw new \RuntimeException(esc_html__('The link sent more data than it said the file holds, so the import was stopped.', 'slice-backup'));
+            }
             return true;
         }
 

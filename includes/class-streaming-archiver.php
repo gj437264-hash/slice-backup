@@ -250,7 +250,7 @@ class StreamingArchiver {
                     if (!is_link($path)) {
                         $state['queue'][] = array($path, $prefix . '/' . $entry, $component);
                     }
-                } elseif (is_file($path) && is_readable($path)) {
+                } elseif (is_file($path) && !is_link($path) && is_readable($path)) { // A symlinked file could point anywhere the web server can read (wp-config.php, say).
                     $lines .= self::line($prefix . '/' . $entry, $path);
                     $state['files']++;
                     $state['bytes'] += (float) @filesize($path); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged

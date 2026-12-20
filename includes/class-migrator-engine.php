@@ -1483,6 +1483,7 @@ class MigratorEngine {
                 $key  = Peer::openKey((string) $job->options['key']);
                 $part = (string) $job->data['part'];
                 if (empty($state)) {
+                    Storage::assertRoomFor((float) $job->data['remoteSize']);
                     file_put_contents($part, ''); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
                     $state = array('offset' => 0.0, 'size' => (float) $job->data['remoteSize']);
                 } else {
@@ -1502,6 +1503,10 @@ class MigratorEngine {
                     )['body'];
                     if ($data === '') {
                         throw new \RuntimeException(esc_html__('The other site sent an empty response.', 'slice-backup'));
+                    }
+                    if (strlen($data) > Peer::CHUNK || (float) $state['offset'] + strlen($data) > (float) $state['size']) {
+                        // More than was asked for, or more than the other site said the bundle holds.
+                        throw new \RuntimeException(esc_html__('The other site sent more data than the bundle holds, so the transfer was stopped.', 'slice-backup'));
                     }
                     Cloud::appendChunk($part, $data);
                     $state['offset'] = (float) $state['offset'] + strlen($data);
@@ -1527,6 +1532,7 @@ class MigratorEngine {
                 $resolved = LinkImporter::resolve((string) $job->data['url']);
                 $probe    = LinkImporter::probe($resolved);
                 $job->data['resolved'] = $resolved;
+                Storage::assertRoomFor((float) $probe['size']);
                 $job->data['name']     = wp_unique_filename(Storage::dir(), $probe['name']);
                 $job->data['remoteSize'] = $probe['size'];
                 $job->data['linkState']  = array(
@@ -1798,24 +1804,24 @@ class MigratorEngine {
             $state['pos'] = (float) $state['pos'] + $length;
 
             $sql = self::rewriteTablePrefix($sql, $sourcePrefix, $stagePrefix);
-            if (!preg_match('/^\s*SET\s/i', $sql)) {
-                // Only statements on staging tables may run: nothing in the bundle can touch a live table.
-                $table = preg_match('/^(?:DROP TABLE IF EXISTS|CREATE TABLE|INSERT INTO|UPDATE)\s+`([^`]+)`/', $sql, $m) ? $m[1] : '';
-                if ($table === '' || strpos($table, $stagePrefix) !== 0) {
-                    $state['skipped'] = (int) ($state['skipped'] ?? 0) + 1;
-                    if ((int) $state['skipped'] <= 20) {
-                        RestoreLog::add($job, RestoreLog::WARNING, __('A statement in the database file was skipped because it does not write a WordPress table of the bundle.', 'slice-backup'), array('statement' => substr($sql, 0, 120)));
-                    }
-                    unset($sql);
-                    continue;
+            // Only statements on staging tables may run: nothing in the bundle can touch a live table.
+            // ImportGuard checks the whole statement (a list of tables, a JOIN, a SELECT, which SET),
+            // not just its first table name.
+            if (!ImportGuard::allows($sql, $stagePrefix)) {
+                $state['skipped'] = (int) ($state['skipped'] ?? 0) + 1;
+                if ((int) $state['skipped'] <= 20) {
+                    // Only the first words are logged: a row of data must not end up in the report.
+                    RestoreLog::add($job, RestoreLog::WARNING, __('A statement in the database file was skipped because it is not one that Slice Backup writes for a table of the bundle.', 'slice-backup'), array('statement' => substr((string) preg_replace('/\s+/', ' ', substr($sql, 0, 60)), 0, 40)));
                 }
-                if (strncmp($sql, 'CREATE TABLE', 12) === 0 && strlen($table) > 64) {
-                    throw new \RuntimeException(esc_html(sprintf(
-                        /* translators: %s: table name. */
-                        __('The table name %s is too long to restore safely (MySQL allows 64 characters). Nothing on the live site was changed.', 'slice-backup'),
-                        substr($table, strlen($stagePrefix))
-                    )));
-                }
+                unset($sql);
+                continue;
+            }
+            if (strncmp($sql, 'CREATE TABLE', 12) === 0 && preg_match('/^CREATE TABLE `([^`]+)`/', $sql, $m) === 1 && strlen($m[1]) > 64) {
+                throw new \RuntimeException(esc_html(sprintf(
+                    /* translators: %s: table name. */
+                    __('The table name %s is too long to restore safely (MySQL allows 64 characters). Nothing on the live site was changed.', 'slice-backup'),
+                    substr($m[1], strlen($stagePrefix))
+                )));
             }
             if (!empty($state['fixCollation']) && strncmp($sql, 'CREATE TABLE', 12) === 0 && strpos($sql, 'utf8mb4_0900_') !== false) {
                 $sql = (string) preg_replace('/utf8mb4_0900_[a-z_]+/', 'utf8mb4_unicode_520_ci', $sql);
@@ -2118,7 +2124,7 @@ class MigratorEngine {
                 $copies++;
                 $name = $entries[$i];
                 // Never overwrite this plugin while it is running.
-                if (!empty($item['top']) && $key === 'plugins' && $name === $self) {
+                if (!empty($item['top']) && $key === 'plugins' && strcasecmp($name, $self) === 0) { // Case-insensitive: on Windows and macOS "Slice-Backup" is the same folder.
                     continue;
                 }
                 if (!empty($item['top']) && $key === 'mu_plugins' && in_array($name, array(RestoreGuard::FILE, RestoreGuard::CONFIG_FILE), true)) {
@@ -2133,6 +2139,21 @@ class MigratorEngine {
                 }
                 $src = $item['src'] . '/' . $name;
                 $dst = $item['dst'] . '/' . $name;
+                // Restoring media or translations never puts code on the server: PHP files and PHP settings
+                // files are left out of these two folders (they come back only with the plugins, themes and
+                // core components, which the admin has to choose on purpose).
+                if (($key === 'uploads' || $key === 'languages') && !is_dir($src) && ImportGuard::blocksFile($key, $name, $src)) {
+                    $state['stats'][$key]['blocked'] = (int) ($state['stats'][$key]['blocked'] ?? 0) + 1;
+                    if ($state['stats'][$key]['blocked'] <= 50) {
+                        RestoreLog::add(
+                            $job,
+                            RestoreLog::WARNING,
+                            __('A file was left out of the restore because restoring media must not add code to the server.', 'slice-backup'),
+                            array('file' => ltrim(substr($src, strlen($extract)), '/'))
+                        );
+                    }
+                    continue;
+                }
                 // WordPress core goes straight into the site root, so only WordPress's own folders
                 // and files are taken from the bundle; wp-config.php in particular never is.
                 if (!empty($item['top']) && $key === 'wp_core' && !self::isCoreEntry($name, is_dir($src))) {

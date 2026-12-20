@@ -983,8 +983,8 @@ $slice_backup_problems = array_filter(
             <div class="slicebk-inline">
                 <label class="screen-reader-text" for="slicebk-peer-hours"><?php esc_html_e('Key valid for', 'slice-backup'); ?></label>
                 <select id="slicebk-peer-hours">
-                    <option value="1"><?php esc_html_e('Valid for 1 hour', 'slice-backup'); ?></option>
-                    <option value="24" selected><?php esc_html_e('Valid for 24 hours', 'slice-backup'); ?></option>
+                    <option value="1" selected><?php esc_html_e('Valid for 1 hour', 'slice-backup'); ?></option>
+                    <option value="24"><?php esc_html_e('Valid for 24 hours', 'slice-backup'); ?></option>
                     <option value="72"><?php esc_html_e('Valid for 3 days', 'slice-backup'); ?></option>
                     <option value="168"><?php esc_html_e('Valid for 7 days', 'slice-backup'); ?></option>
                 </select>

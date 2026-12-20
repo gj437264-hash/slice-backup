@@ -413,6 +413,8 @@ final class Plugin {
             case 'cloud':
                 $providers = Cloud::providers();
                 $provider  = sanitize_key((string) ($input['provider'] ?? ''));
+                // A saved secret is only kept for the destination it was saved for.
+                $sameTarget = $provider === (string) $s['cloud']['provider'] && esc_url_raw((string) ($input['endpoint'] ?? '')) === (string) $s['cloud']['endpoint'];
                 $s['cloud']['provider']     = isset($providers[$provider]) ? $provider : '';
                 $s['cloud']['access_key']   = sanitize_text_field((string) ($input['access_key'] ?? ''));
                 $s['cloud']['bucket']       = sanitize_text_field((string) ($input['bucket'] ?? ''));
@@ -426,6 +428,8 @@ final class Plugin {
                 $secret = (string) ($input['secret_key'] ?? '');
                 if ($secret !== '') {
                     $s['cloud']['secret_key_sealed'] = Crypto::seal($secret);
+                } elseif (!$sameTarget) {
+                    $s['cloud']['secret_key_sealed'] = '';
                 }
 
                 // SFTP: changing the server forgets the pinned host key.
@@ -438,6 +442,7 @@ final class Plugin {
                 if ($fingerprint !== '' && empty($input['sftp_forget_key']) && preg_match('#^SHA256:[A-Za-z0-9+/]{43}$#', $fingerprint)) {
                     $s['cloud']['sftp_fingerprint'] = $fingerprint;
                 }
+                $sameServer = $host === (string) $s['cloud']['sftp_host'] && $port === (int) $s['cloud']['sftp_port'];
                 $s['cloud']['sftp_host'] = $host;
                 $s['cloud']['sftp_port'] = $port;
                 $s['cloud']['sftp_user'] = sanitize_text_field((string) ($input['sftp_user'] ?? ''));
@@ -446,6 +451,8 @@ final class Plugin {
                     $value = (string) ($input[$field] ?? '');
                     if ($value !== '') {
                         $s['cloud'][$field . '_sealed'] = Crypto::seal($field === 'sftp_key' ? trim($value) . "\n" : $value);
+                    } elseif (!$sameServer) {
+                        $s['cloud'][$field . '_sealed'] = ''; // Not sent to a different server: enter it again.
                     }
                 }
 

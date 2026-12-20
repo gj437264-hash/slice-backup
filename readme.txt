@@ -4,7 +4,7 @@ Tags: backup, migration, restore, cloud backup, encryption
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 2.0.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -67,7 +67,7 @@ Important: if the passphrase of an encrypted backup is lost, the backup cannot b
 
 = Site-to-site transfer =
 
-* **Push:** on the receiving site, create a transfer key under Settings > Site-to-site transfer (valid for 1 hour to 7 days). On the source site, tick "Send directly to another site" and paste the key.
+* **Push:** on the receiving site, create a transfer key under Settings > Site-to-site transfer (valid for 1 hour by default, up to 7 days; it stops working once the other site has started the restore, and it is only accepted for sites on https). On the source site, tick "Send directly to another site" and paste the key.
 * **Pull:** on the destination site, open Restore > From another site and paste the source site's key.
 
 Requests are signed with HMAC-SHA256 and a single-use nonce, so old, replayed, changed or unsigned requests are rejected. The one exception is following the progress of a job the other site started, which uses that job's random 40-character token. Keys can be revoked at any time.
@@ -192,14 +192,14 @@ Each external service below is contacted only after you configure or explicitly 
 
 **Dropbox** (storage destination, and importing a shared link). Contacted only when you connect a Dropbox account as a destination, run a backup, restore or "Test Connection" against it, or paste a Dropbox share link to import. Hosts contacted: `www.dropbox.com` (the OAuth 2 PKCE authorisation page you open yourself), `api.dropboxapi.com` and `content.dropboxapi.com`. What is sent: the bundle's bytes, the file name and folder path inside the app folder, and an OAuth 2 access token for the Dropbox app you created in your own account. Storage operations are confined to that app's App folder. [Dropbox Terms](https://www.dropbox.com/terms), [Dropbox Privacy Policy](https://www.dropbox.com/privacy).
 
-**Google Drive and OneDrive/SharePoint** (importing a shared link). Used only by the "Import from a link" feature. Contacted only when you paste a public "share" link and start the import: Slice Backup sends an HTTP GET request (with a Range header, and no credentials) to the provider's file-content URL for that specific link, and receives the bundle's bytes. Hosts contacted: `drive.google.com`, `docs.google.com` and `drive.usercontent.google.com` for a Google Drive link; `1drv.ms`, `onedrive.live.com`, `api.onedrive.com` and your `*.sharepoint.com` host for a OneDrive or SharePoint link. Nothing else in your Google or Microsoft account is signed in to, browsed or accessed.
+**Google Drive and OneDrive/SharePoint** (importing a shared link). Used only by the "Import from a link" feature. Contacted only when you paste a public "share" link and start the import: Slice Backup sends an HTTP GET request (with a Range header, and no credentials) to the provider's file-content URL for that specific link, and receives the bundle's bytes. Hosts contacted: `drive.google.com`, `docs.google.com` and `drive.usercontent.google.com` for a Google Drive link; `1drv.ms`, `onedrive.live.com`, `api.onedrive.com` and your `*.sharepoint.com` host for a OneDrive or SharePoint link. Nothing else in your Google or Microsoft account is signed in to, browsed or accessed. "Import from a link" also accepts any other public web address that serves a bundle (and follows the redirects that address sends, up to five, always through WordPress's safe-request rules that refuse private and local addresses); those hosts are whichever server you paste a link for, for example `dl.dropboxusercontent.com` after a Dropbox link.
 
 * Google Drive — [Terms](https://policies.google.com/terms), [Privacy Policy](https://policies.google.com/privacy)
 * OneDrive / SharePoint — [Microsoft Services Agreement](https://www.microsoft.com/en-us/servicesagreement), [Microsoft Privacy Statement](https://www.microsoft.com/en-us/privacy/privacystatement)
 
 **SFTP.** Contacted only when you configure an SFTP destination and run a backup, restore or "Test Connection". Slice Backup connects to the host and port you enter and sends the user name and the password or private key you provide, then transfers the bundle's bytes. This is typically your own server or one operated by your own host; review its operator's terms and privacy policy.
 
-**Site-to-site transfer.** Contacted only when you create or enter a valid transfer key. Slice Backup then sends (or receives) the backup bundle directly between the two WordPress sites you control, over the REST API of the other site, with each request signed using HMAC-SHA256. The host contacted is the address of the other site, which you supply.
+**Site-to-site transfer.** Contacted only when you create or enter a valid transfer key. Slice Backup then sends (or receives) the backup bundle directly between the two WordPress sites you control, over the REST API of the other site, with each request signed using HMAC-SHA256. The host contacted is the address of the other site, which you supply; it must be a public https address (a private-network or http address is refused unless a developer allows it with the `slice_backup_peer_allow_insecure` filter).
 
 **Webhooks.** Contacted only when you configure a webhook URL. After each scheduled backup, Slice Backup sends a JSON summary to that URL via an HTTP POST: whether the backup succeeded or failed, your site's URL, the time, the bundle's file name and size, whether it was encrypted and uploaded to cloud storage, the job's identifier, and any error or warning text. No backup content, download link or other site data is sent. Since the URL is one you supply, review that destination's own terms and privacy policy.
 
@@ -222,6 +222,17 @@ Actions: `slice_backup_before_export`, `slice_backup_after_export`, `slice_backu
 
 == Changelog ==
 
+= 2.0.0 =
+Security release. It includes everything in 1.2.0 (Basic and Advanced views, verification and a health summary, recovery points before updates, the address check and optional redirects) and fixes the findings of a full security audit.
+* Restore, database: every statement of a bundle's database file is now checked as a whole before it runs. A statement that lists more than one table (`DROP TABLE a, b`), joins a second table (`UPDATE a JOIN b`), selects from a table, or sets anything other than the dump's own session settings is skipped and reported, so a bundle can no longer drop or change a table outside its own staging copy. Only the first words of a skipped statement are logged.
+* Restore, files: restoring media or translations no longer copies PHP files, `.user.ini` or `php.ini` from a bundle's `uploads` or `languages` folder (WordPress's own `*.l10n.php` translation files and empty "Silence is golden" `index.php` files are kept). A `.htaccess` or `web.config` is copied when it only protects a folder, and left out when it hands files to a script handler or changes PHP settings. Each file left out is listed in the restore report. Plugins, themes and core are still restored only when you choose them.
+* Disk and size limits: a bundle is refused before anything is written when the sizes it declares do not fit in the free disk space (with a 64 MB margin) or when it holds more than 2 million entries, and the restore stops if an entry turns out larger than the archive says. Uploads, "Import from a link" and site-to-site pulls check the size they announce against the free space and stop at the announced size. Optional hard limits: the `slice_backup_max_unpacked_bytes` and `slice_backup_max_bundle_bytes` filters.
+* Site-to-site transfer: a transfer key now defaults to 1 hour and stops working as soon as the other site has started the restore (progress is followed with the job's own token). Keys for sites without https are refused, so are addresses that point at this server, a private network or an unusual port, and the other site is contacted with WordPress's "safe" HTTP rules. A transfer between two local or intranet sites needs `add_filter( 'slice_backup_peer_allow_insecure', '__return_true' );`. Creating a key on a site without https now shows a warning. A site can no longer send more data than the bundle holds.
+* REST API: `/settings` no longer returns the encrypted secret values; it returns the same data as the admin screen.
+* Cloud storage: a saved password, key or secret is no longer sent to a different SFTP server, endpoint or provider: if you change the destination, enter the secret again. The connection test follows the same rule.
+* A backup no longer follows a symbolic link to a single file (a link to `wp-config.php`, for example, could pull it into a bundle). An encrypted bundle whose header asks for an absurd key-derivation count is refused. On servers that ignore letter case, a bundle folder named like this plugin ("Slice-Backup") is no longer copied over the running plugin.
+* readme: documented the transfer-key rules, the limits and filters, and the outbound requests ("Import from a link" accepts any public address; an S3-compatible endpoint may be your own server).
+
 = 1.2.0 =
 * New Basic and Advanced views on the Back up and Restore tabs. Basic offers three backup types and a simple restore; encryption, cloud storage, site-to-site transfer, choosing exact parts and more are under "Advanced options". Both views run the same engine with the same settings.
 * Every backup is now verified after it is created, and a health summary at the top of the screen shows the last backup, the last verified backup, the next scheduled run and whether the host's storage is safe. Retention can keep the newest verified backups.
@@ -241,6 +252,9 @@ Actions: `slice_backup_before_export`, `slice_backup_after_export`, `slice_backu
 Older versions are listed in changelog.txt, included with the plugin.
 
 == Upgrade Notice ==
+
+= 2.0.0 =
+Security release: a restore can no longer run statements on tables outside the bundle's own copy or copy PHP files from media folders, bundles that do not fit the disk are refused, and site-to-site keys are short-lived, https-only and stop after the restore starts. Includes everything in 1.2.0.
 
 = 1.2.0 =
 New Basic and Advanced views, backup verification and a health summary, optional recovery points before updates, an address check after restores and optional redirects for moved sites. Your saved settings are unchanged.

@@ -1990,6 +1990,9 @@
 					status.textContent = '';
 					status.appendChild(el('span', { className: 'slicebk-badge slicebk-badge--warn', text: __('Active', D) }));
 					status.appendChild(document.createTextNode(' ' + sprintf(__('A transfer key is active until %s.', D), new Date(res.expires * 1000).toLocaleString())));
+					if (res.warning) {
+						status.appendChild(el('p', { className: 'description', text: res.warning }));
+					}
 					$('#slicebk-peer-key').select();
 				}).catch(function (error) { toast(error.message, 'error'); });
 			};

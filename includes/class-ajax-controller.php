@@ -463,13 +463,20 @@ final class AjaxController {
 
         try {
             $saved  = Cloud::config();
-            // Secret fields left empty mean "keep the saved value".
-            $secret = static function (string $field) use ($saved): string {
-                $value = self::secret($field);
-                return $value !== '' ? $value : (string) ($saved[$field] ?? '');
-            };
             $host   = trim(sanitize_text_field(self::post('sftp_host')));
             $port   = max(1, min(65535, absint(self::post('sftp_port', '22'))));
+            // Secret fields left empty mean "keep the saved value", but only for the server or endpoint
+            // the value was saved for: it is never sent to a different one.
+            $sameServer = $host === (string) $saved['sftp_host'] && $port === (int) $saved['sftp_port'];
+            $sameTarget = sanitize_key(self::post('provider')) === (string) $saved['provider'] && self::url('endpoint') === (string) $saved['endpoint'];
+            $secret = static function (string $field) use ($saved, $sameServer, $sameTarget): string {
+                $value = self::secret($field);
+                if ($value !== '') {
+                    return $value;
+                }
+                $keep = strpos($field, 'sftp_') === 0 ? $sameServer : $sameTarget;
+                return $keep ? (string) ($saved[$field] ?? '') : '';
+            };
             $config = array(
                 'provider'         => sanitize_key(self::post('provider')),
                 'access_key'       => sanitize_text_field(self::post('access_key')),
@@ -541,8 +548,12 @@ final class AjaxController {
 
     public static function peerKey(): void {
         self::guard();
-        $key = Peer::generateKey(absint(self::post('hours', '24')));
-        wp_send_json_success(array('key' => $key, 'expires' => (int) Plugin::settings()['peer']['expires']));
+        $key = Peer::generateKey(absint(self::post('hours', '1')));
+        // A key for a site without https is refused by the sender (see Peer::parseKey): say so now, not after it is pasted.
+        $warning = strpos(rest_url(), 'https://') !== 0 && !Peer::allowInsecure()
+            ? __('This site does not use https, so the other site will refuse this key. Move this site to https first.', 'slice-backup')
+            : '';
+        wp_send_json_success(array('key' => $key, 'expires' => (int) Plugin::settings()['peer']['expires'], 'warning' => $warning));
     }
 
     public static function peerRevoke(): void {

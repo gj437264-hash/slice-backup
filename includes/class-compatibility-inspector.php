@@ -29,6 +29,10 @@ if (!defined('ABSPATH')) {
  *    path that calls it fails, so it is reported but left active.
  */
 class CompatibilityInspector {
+    /** A bundle with more entries than this is refused before anything is written. */
+    private const MAX_ENTRIES           = 2000000;
+    /** Free space that must remain after unpacking. */
+    private const DISK_MARGIN_BYTES     = 67108864;
     private const MAX_FILES_PER_PACKAGE = 800;
     private const MAX_FILE_BYTES        = 1572864;
     private const TIME_BUDGET_SECONDS   = 25;
@@ -144,6 +148,30 @@ class CompatibilityInspector {
     }
 
     /**
+     * Refuses to unpack when the sizes the archive declares do not fit in the free disk space
+     * (with a margin), or exceed the optional limit set with the slice_backup_max_unpacked_bytes filter.
+     *
+     * @throws \RuntimeException When the bundle would not fit.
+     */
+    public static function assertRoomToUnpack(float $declaredBytes, string $targetDir): void {
+        $limit = (float) apply_filters('slice_backup_max_unpacked_bytes', 0);
+        if ($limit > 0 && $declaredBytes > $limit) {
+            throw new \RuntimeException(esc_html__('The unpacked bundle would be larger than the limit set for this site, so it was not unpacked.', 'slice-backup'));
+        }
+        $free = function_exists('disk_free_space') ? @disk_free_space($targetDir) : false; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Not available on every host; the check is skipped then.
+        if ($free !== false && $declaredBytes + self::DISK_MARGIN_BYTES > (float) $free) {
+            throw new \RuntimeException(
+                esc_html(sprintf(
+                    /* translators: 1: size needed, 2: free space. */
+                    __('There is not enough free disk space to unpack this bundle. It needs about %1$s and %2$s is free. Nothing on the live site was changed.', 'slice-backup'),
+                    size_format($declaredBytes, 1),
+                    size_format((float) $free, 1)
+                ))
+            );
+        }
+    }
+
+    /**
      * Resumable extraction. Validates every entry name on the first call, then extracts
      * entries until the deadline. Returns true when finished.
      *
@@ -166,6 +194,10 @@ class CompatibilityInspector {
         try {
             if (empty($state['validated'])) {
                 wp_mkdir_p($targetDir);
+                if ($count > self::MAX_ENTRIES) {
+                    throw new \RuntimeException(esc_html__('This bundle holds an unreasonable number of files, so it was not unpacked.', 'slice-backup'));
+                }
+                $declared = 0.0;
                 for ($i = 0; $i < $count; $i++) {
                     $name = $zip->getNameIndex($i);
                     if ($name === false) {
@@ -179,7 +211,10 @@ class CompatibilityInspector {
                             sprintf(__('Unsafe archive: the entry "%s" points outside the extraction folder. Restore stopped.', 'slice-backup'), $name))
                         );
                     }
+                    $stat      = $zip->statIndex($i);
+                    $declared += is_array($stat) ? (float) $stat['size'] : 0.0;
                 }
+                self::assertRoomToUnpack($declared, $targetDir);
                 $state = array('validated' => true, 'index' => 0, 'total' => $count, 'skipped' => array());
             }
 
@@ -201,6 +236,9 @@ class CompatibilityInspector {
                 }
                 wp_mkdir_p(dirname($path));
 
+                $stat     = $zip->statIndex($i);
+                $declared = is_array($stat) ? (float) $stat['size'] : 0.0;
+                $written  = 0.0;
                 $in = $zip->getStream($name);
                 $out = $in ? fopen($path, 'wb') : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
                 if (!$in || !$out) {
@@ -222,6 +260,14 @@ class CompatibilityInspector {
                         fclose($in);  // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
                         fclose($out); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
                         throw new \RuntimeException(esc_html__('Extraction failed while writing to disk. The disk may be full.', 'slice-backup'));
+                    }
+                    $written += strlen($chunk);
+                    if ($written > $declared) {
+                        // The entry is larger than the archive says it is: stop before it fills the disk.
+                        fclose($in);  // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+                        fclose($out); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+                        wp_delete_file($path);
+                        throw new \RuntimeException(esc_html__('An entry in the bundle is larger than the archive says. The bundle is damaged or unsafe, so the restore stopped.', 'slice-backup'));
                     }
                 }
                 fclose($in);  // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose

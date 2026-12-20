@@ -9,7 +9,7 @@
 **Requires at least:** 6.2  
 **Tested up to:** 7.2  
 **Requires PHP:** 7.4  
-**Stable tag:** 1.1.3
+**Stable tag:** 2.0.0
 **License:** GPLv2 or later
 
 Back up, move and restore WordPress sites in resumable steps, encrypted, scheduled, to your own cloud storage or another server.

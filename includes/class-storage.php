@@ -454,6 +454,9 @@ final class Storage {
         // the same file, which is what lets an interrupted upload resume).
         $part    = self::dir() . '/' . substr(hash_hmac('sha256', $uploadId, basename(self::dir())), 0, 40) . '.part';
         $current = is_file($part) ? self::filesize($part) : 0.0;
+        if ($current < 0.5) {
+            self::assertRoomFor($total); // The size is the sender's claim: check it before the first piece is stored.
+        }
         if (abs($offset - $current) > 0.5) {
             return array('complete' => false, 'expected' => $current);
         }
@@ -586,6 +589,39 @@ final class Storage {
             $fs = new \WP_Filesystem_Direct(null);
         }
         return $fs;
+    }
+
+    /** Free space that must be left after a download or upload. */
+    private const DISK_MARGIN_BYTES = 67108864;
+
+    /**
+     * Bytes a download or upload may still use here: the free disk space minus a safety margin,
+     * and never more than the limit set with the slice_backup_max_bundle_bytes filter (0 = none).
+     */
+    public static function availableBytes(): float {
+        $free = function_exists('disk_free_space') ? @disk_free_space(self::dir()) : false; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Not available on every host; only the limit applies then.
+        $room = $free === false ? INF : max(0.0, (float) $free - self::DISK_MARGIN_BYTES);
+        $max  = (float) apply_filters('slice_backup_max_bundle_bytes', 0);
+        return $max > 0 ? min($room, $max) : $room;
+    }
+
+    /**
+     * Refuses a bundle that would not fit, before any of it is stored.
+     *
+     * @throws \RuntimeException When there is not enough room (or the bundle exceeds the limit).
+     */
+    public static function assertRoomFor(float $bytes): void {
+        $room = self::availableBytes();
+        if ($bytes > $room) {
+            throw new \RuntimeException(
+                esc_html(sprintf(
+                    /* translators: 1: size of the bundle, 2: room available. */
+                    __('This bundle (%1$s) does not fit: only %2$s can be stored here. Free up disk space or delete old bundles, then try again.', 'slice-backup'),
+                    size_format($bytes, 1),
+                    is_infinite($room) ? '-' : size_format($room, 1)
+                ))
+            );
+        }
     }
 
     /**

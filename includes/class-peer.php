@@ -55,6 +55,15 @@ final class Peer {
         );
     }
 
+    /**
+     * Whether keys for plain http sites and for addresses on a private network (two local
+     * sites, an intranet) may be used. Off by default; turn it on for a development setup with
+     * add_filter('slice_backup_peer_allow_insecure', '__return_true').
+     */
+    public static function allowInsecure(): bool {
+        return (bool) apply_filters('slice_backup_peer_allow_insecure', false);
+    }
+
     public static function revoke(): void {
         $s         = Plugin::settings();
         $s['peer'] = array('receive_enabled' => false, 'key_id' => '', 'secret_sealed' => '', 'expires' => 0);
@@ -72,8 +81,13 @@ final class Peer {
         }
         $json = base64_decode(strtr(substr($key, strlen(self::PREFIX)), '-_', '+/'), true); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
         $data = is_string($json) ? json_decode($json, true) : null;
-        if (!is_array($data) || empty($data['u']) || empty($data['k']) || empty($data['s']) || !wp_http_validate_url((string) $data['u']) && !preg_match('#^https?://#', (string) $data['u'])) {
+        if (!is_array($data) || empty($data['u']) || empty($data['k']) || empty($data['s']) || !is_string($data['u']) || !is_string($data['k']) || !is_string($data['s']) || preg_match('#^https?://#i', $data['u']) !== 1) {
             throw new \InvalidArgumentException(esc_html__('The transfer key is damaged. Copy it again.', 'slice-backup'));
+        }
+        // The key can restore plugins and the database on the other site and its bundles are not
+        // encrypted on the way, so it is only used over https (see allowInsecure()).
+        if (!self::allowInsecure() && stripos($data['u'], 'https://') !== 0) {
+            throw new \InvalidArgumentException(esc_html__('This transfer key points to a site that does not use https, so it was refused: the bundle would travel unprotected. Put the other site on https and create a new key.', 'slice-backup'));
         }
         return array('url' => trailingslashit((string) $data['u']), 'id' => (string) $data['k'], 'secret' => (string) $data['s']);
     }
@@ -218,9 +232,16 @@ final class Peer {
         );
         $url = $key['url'] . 'peer/' . $route . ($qs !== '' ? '?' . $qs : '');
 
+        // The address came from a pasted key: it must not point this server at itself or at a
+        // private network (wp_http_validate_url also limits the port).
+        if (!self::allowInsecure() && !wp_http_validate_url($url)) {
+            throw PeerError::make(__('The other site\'s address in this key is not a public address (it points to this server, a private network or an unusual port), so it was not contacted.', 'slice-backup'), 0);
+        }
+
         $response = wp_remote_post(
             $url,
             array(
+                'reject_unsafe_urls' => !self::allowInsecure(),
                 'timeout'     => $timeout,
                 'redirection' => 0,
                 'headers'     => $headers,

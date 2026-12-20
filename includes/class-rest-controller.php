@@ -209,14 +209,15 @@ final class RestController {
      * @return \WP_REST_Response
      */
     public static function getSettings() {
-        return rest_ensure_response(Plugin::settings());
+        return rest_ensure_response(Plugin::publicSettings()); // Without the sealed secrets, as in the admin screen.
     }
 
     /**
      * @return \WP_REST_Response
      */
     public static function saveSettings(\WP_REST_Request $request) {
-        return rest_ensure_response(array('success' => true, 'settings' => Plugin::saveSettings(self::params($request))));
+        Plugin::saveSettings(self::params($request));
+        return rest_ensure_response(array('success' => true, 'settings' => Plugin::publicSettings()));
     }
 
     /* Site-to-site transfer ------------------------------------------------ */
@@ -287,6 +288,9 @@ final class RestController {
             }
             $job = MigratorEngine::startRestore(sanitize_file_name((string) ($params['filename'] ?? '')), $options, 'peer');
             MigratorEngine::scheduleBackgroundTick($job);
+            // The push is over: from here the sender follows the job with the job's own token. The key
+            // (which can run a restore) is not needed again, so it stops working now.
+            Peer::revoke();
             return rest_ensure_response(array('id' => $job->id, 'token' => $job->token));
         } catch (\Throwable $e) {
             return self::error($e);
