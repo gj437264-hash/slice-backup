@@ -553,16 +553,6 @@ final class Plugin {
         return $s;
     }
 
-    /**
-     * Stores the SFTP host key fingerprint seen on the first connection (trust on first use).
-     */
-    public static function pinSftpFingerprint(string $fingerprint): void {
-        $s = self::settings();
-        if ((string) $s['cloud']['sftp_fingerprint'] === '') {
-            $s['cloud']['sftp_fingerprint'] = $fingerprint;
-            update_site_option(self::OPTION_SETTINGS, $s);
-        }
-    }
 
     /**
      * Stores the Dropbox refresh token after the user connected their account.

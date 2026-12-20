@@ -67,7 +67,55 @@ final class RestoreRollback {
         if ($record === null) {
             $record = self::importLegacyFile();
         }
-        return is_array($record) ? $record : null;
+        return is_array($record) && self::isValid($record) ? $record : null;
+    }
+
+    /**
+     * Whether a safety-copy record only names things a restore of this plugin creates: folders
+     * directly inside the plugins or themes folder (with their "old" copy in a hidden folder next
+     * to them) and database tables of this site or this plugin's own safety-copy tables. The record
+     * is read from the database, where it is data like any other, and undo and discard delete and
+     * rename what it names.
+     *
+     * @param array<string, mixed> $record
+     */
+    public static function isValid(array $record): bool {
+        global $wpdb;
+
+        if (!isset($record['basePrefix']) || (string) $record['basePrefix'] !== (string) $wpdb->base_prefix) {
+            return false;
+        }
+
+        $roots = array(wp_normalize_path(untrailingslashit(WP_PLUGIN_DIR)), wp_normalize_path(untrailingslashit(get_theme_root())));
+        foreach ((array) ($record['folders'] ?? array()) as $folder) {
+            if (!is_array($folder) || !isset($folder['live']) || !is_string($folder['live'])) {
+                return false;
+            }
+            $live = wp_normalize_path($folder['live']);
+            $name = basename($live);
+            if (!in_array(dirname($live), $roots, true) || preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*$/', $name) !== 1) {
+                return false;
+            }
+            if (!empty($folder['old'])) {
+                $old = is_string($folder['old']) ? wp_normalize_path($folder['old']) : '';
+                if ($old === '' || basename($old) !== $name || dirname(dirname($old)) !== dirname($live) || strpos(basename(dirname($old)), self::OLD_DIR_PREFIX) !== 0 || preg_match('/^[A-Za-z0-9._-]+$/', basename(dirname($old))) !== 1) {
+                    return false;
+                }
+            }
+        }
+
+        foreach ((array) ($record['tables'] ?? array()) as $table) {
+            if (!is_array($table) || !isset($table['live']) || !is_string($table['live'])) {
+                return false;
+            }
+            if (strpos($table['live'], (string) $wpdb->base_prefix) !== 0 || preg_match('/^[A-Za-z0-9_$]+$/', $table['live']) !== 1 || DbUtil::isInternalTable($table['live'])) {
+                return false;
+            }
+            if (!empty($table['old']) && (!is_string($table['old']) || preg_match('/^slbko[a-z0-9]{3}_[A-Za-z0-9_$]+$/', $table['old']) !== 1)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

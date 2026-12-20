@@ -102,6 +102,31 @@ final class DbUtil {
     }
 
     /**
+     * The columns that give the rows of a table one fixed order: the primary key (also a
+     * composite one), or, for a table without a primary key, every column. Used to page through
+     * a table that keyset pagination cannot handle, so that no row is read twice or skipped
+     * between two requests.
+     *
+     * @return string[]
+     */
+    public static function orderColumns(string $table): array {
+        global $wpdb;
+
+        $keys = $wpdb->get_results($wpdb->prepare('SHOW KEYS FROM %i WHERE Key_name = %s', $table, 'PRIMARY'));
+        $cols = array();
+        foreach ((array) $keys as $key) {
+            if (isset($key->Column_name, $key->Seq_in_index)) {
+                $cols[(int) $key->Seq_in_index] = (string) $key->Column_name;
+            }
+        }
+        if ($cols !== array()) {
+            ksort($cols);
+            return array_values($cols);
+        }
+        return array_column(self::columns($table), 'name');
+    }
+
+    /**
      * Lists the columns of a table.
      *
      * @return array<int, array{name: string, type: string}>
@@ -147,6 +172,41 @@ final class DbUtil {
             }
         }
         return $result;
+    }
+
+    /**
+     * Makes the staged copy of the database carry this site's own Slice Backup options (its
+     * settings with the cloud secrets, the transfer key, redirect rules and so on) instead of
+     * whatever a bundle holds under those names. A bundle comes from another site, or from an
+     * attacker: its copy of these options must never replace the live ones.
+     *
+     * @param string $stagePrefix Prefix of the staging tables.
+     */
+    public static function carryOwnOptions(string $stagePrefix): void {
+        global $wpdb;
+
+        $base   = (string) $wpdb->base_prefix;
+        $like   = $wpdb->esc_like('slice_backup_') . '%';
+        $notNon = $wpdb->esc_like('slice_backup_peer_n_') . '%'; // Short-lived replay markers: not carried.
+
+        // Live table, staged table, name column, columns copied. Fixed strings, never request data.
+        $sets = array();
+        foreach (self::optionsTables($base) as $live) {
+            $sets[] = array($live, $stagePrefix . substr($live, strlen($base)), 'option_name', 'option_name, option_value, autoload');
+        }
+        if (is_multisite()) {
+            $sets[] = array($base . 'sitemeta', $stagePrefix . 'sitemeta', 'meta_key', 'site_id, meta_key, meta_value');
+        }
+
+        $staged = self::tables($stagePrefix);
+        foreach ($sets as $set) {
+            list($live, $stage, $name, $columns) = $set;
+            if (!in_array($stage, $staged, true)) {
+                continue;
+            }
+            $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE {$name} LIKE %s", $stage, $like)); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Column names are fixed strings above.
+            $wpdb->query($wpdb->prepare("INSERT INTO %i ({$columns}) SELECT {$columns} FROM %i WHERE {$name} LIKE %s AND {$name} NOT LIKE %s", $stage, $live, $like, $notNon)); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Column names are fixed strings above.
+        }
     }
 
     /**

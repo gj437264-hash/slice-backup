@@ -133,6 +133,9 @@ final class Peer {
             return $deny(__('Invalid transfer signature. Check that the key was copied completely.', 'slice-backup'));
         }
 
+        // The answer to this request is signed with the same secret (see responseSignature()).
+        self::$responseSecret = $secret;
+
         // Single use: a captured request cannot be replayed. The nonce is claimed with a single
         // INSERT IGNORE (see claimNonce()), so of two simultaneous copies exactly one succeeds.
         if (!self::claimNonce($nonce)) {
@@ -140,6 +143,30 @@ final class Peer {
         }
 
         return true;
+    }
+
+    /** @var string Secret the answer to the request being served is signed with ('' = not a signed request). */
+    private static $responseSecret = '';
+
+    /**
+     * Sets the secret the answer to the current request is signed with. A request authorized by a
+     * job token (the progress route) answers with a signature made from that token, because the
+     * transfer key may have been revoked by then.
+     */
+    public static function setResponseSecret(string $secret): void {
+        self::$responseSecret = $secret;
+    }
+
+    public static function responseSecret(): string {
+        return self::$responseSecret;
+    }
+
+    /**
+     * Signature of an answer: ties the body, the HTTP status and the route to the request's own
+     * nonce, so an answer can neither be changed, nor swapped for another one, nor replayed.
+     */
+    public static function responseSignature(string $secret, string $route, int $status, string $nonce, string $body): string {
+        return hash_hmac('sha256', implode("\n", array('response', $route, (string) $status, $nonce, hash('sha256', $body))), $secret);
     }
 
     /**
@@ -265,6 +292,21 @@ final class Peer {
         $isJson = is_array($json);
 
         if ($code >= 200 && $code < 300) {
+            // The other site signs what it sends. A signature that is there must be right; one that is
+            // missing is tolerated only for an https address (an older Slice Backup on the other site,
+            // and TLS already protects the answer), never for plain http.
+            $given = wp_remote_retrieve_header($response, 'x-slice-backup-response');
+            $given = is_string($given) ? $given : '';
+            if ($route === 'job') {
+                $request = json_decode($body, true);
+                $secret  = is_array($request) && isset($request['token']) && is_string($request['token']) ? $request['token'] : '';
+            } else {
+                $secret = $key['secret'];
+            }
+            $valid = $given !== '' && $secret !== '' && hash_equals(self::responseSignature($secret, $route, $code, $nonce, $text), $given);
+            if (!$valid && ($given !== '' || stripos($key['url'], 'https://') !== 0)) {
+                throw PeerError::make(__('The answer from the other site could not be verified (its signature is missing or wrong), so it was not used. Both sites need Slice Backup 2.1 or newer for transfers over plain http.', 'slice-backup'), 0);
+            }
             return array('code' => $code, 'json' => $isJson ? $json : array(), 'body' => $text);
         }
 

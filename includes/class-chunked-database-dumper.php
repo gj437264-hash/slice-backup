@@ -316,7 +316,16 @@ class ChunkedDatabaseDumper {
             if ($pk !== null) {
                 $sql .= $wpdb->prepare(' ORDER BY %i ASC LIMIT %d', $pk['column'], $limit);
             } else {
-                $sql .= $wpdb->prepare(' LIMIT %d OFFSET %d', $limit, $offset);
+                // Without a single-column key the table is read page by page with OFFSET. Without an
+                // ORDER BY the database may return the rows in a different order each time, so rows
+                // would be read twice or skipped: sort by the primary key (or by every column).
+                $order = DbUtil::orderColumns($actual);
+                if ($order !== array()) {
+                    // Only this tail is prepared here: $sql above already holds prepared values (a LIKE with % in it).
+                    $sql .= $wpdb->prepare(' ORDER BY ' . implode(', ', array_fill(0, count($order), '%i')) . ' ASC LIMIT %d OFFSET %d', array_merge($order, array($limit, $offset))); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Placeholders are %i and %d only.
+                } else {
+                    $sql .= $wpdb->prepare(' LIMIT %d OFFSET %d', $limit, $offset);
+                }
             }
 
             $rows  = $wpdb->get_results($sql, ARRAY_A); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Assembled from prepared fragments above.
@@ -527,6 +536,13 @@ class ChunkedDatabaseDumper {
         }
         if ($role === 'posts' && !empty($options['exclude_revisions'])) {
             $filters[] = "post_type <> 'revision' AND post_status <> 'trash'";
+        }
+        // This plugin's own options (settings with the sealed cloud secrets, the transfer key, job state)
+        // belong to this site and are never put in a bundle.
+        if ($role === 'options') {
+            $filters[] = $wpdb->prepare('option_name NOT LIKE %s', $wpdb->esc_like('slice_backup_') . '%');
+        } elseif ($role === 'sitemeta') {
+            $filters[] = $wpdb->prepare('meta_key NOT LIKE %s', $wpdb->esc_like('slice_backup_') . '%');
         }
         if ($role === 'options' && !empty($options['exclude_transients'])) {
             $filters[] = $wpdb->prepare(

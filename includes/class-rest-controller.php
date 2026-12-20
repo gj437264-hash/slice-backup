@@ -341,9 +341,11 @@ final class RestController {
      * @return true|\WP_Error
      */
     public static function checkJobToken(\WP_REST_Request $request) {
-        if (self::tokenJob($request) === null) {
+        $job = self::tokenJob($request);
+        if ($job === null) {
             return new \WP_Error('slice_backup_peer_denied', __('Unknown or expired job.', 'slice-backup'), array('status' => 403));
         }
+        Peer::setResponseSecret($job->token); // The answer is signed with the job's token (see Peer::responseSignature()).
         return true;
     }
 
@@ -387,15 +389,25 @@ final class RestController {
      * @param \WP_HTTP_Response $result
      */
     public static function serveRaw($served, $result, \WP_REST_Request $request): bool {
-        if ($served || !($result instanceof \WP_REST_Response) || $request->get_route() !== '/' . self::NAMESPACE_V1 . '/peer/download') {
+        $prefix = '/' . self::NAMESPACE_V1 . '/peer/';
+        if ($served || !($result instanceof \WP_REST_Response) || strpos($request->get_route(), $prefix) !== 0) {
             return (bool) $served;
         }
+        $secret = Peer::responseSecret();
+        $nonce  = (string) $request->get_header('x_slice_backup_nonce');
+        if ($secret === '' || $nonce === '') {
+            return false; // Not an authorized request (or an error before that): WordPress sends the answer as it is.
+        }
+
         $headers = $result->get_headers();
-        if (empty($headers['X-Slice-Backup-Raw']) || !is_string($result->get_data())) {
-            return (bool) $served;
-        }
-        header('Content-Length: ' . strlen($result->get_data()));
-        echo $result->get_data(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Binary bundle data.
+        $raw     = !empty($headers['X-Slice-Backup-Raw']) && is_string($result->get_data());
+        // The body is built here (the same JSON WordPress would send) so that exactly these bytes are signed.
+        $body = $raw ? (string) $result->get_data() : (string) wp_json_encode($result->get_data());
+        $name = substr($request->get_route(), strlen($prefix));
+
+        header('X-Slice-Backup-Response: ' . Peer::responseSignature($secret, $name, (int) $result->get_status(), $nonce, $body));
+        header('Content-Length: ' . strlen($body));
+        echo $body; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Binary bundle data, or JSON built by wp_json_encode().
         return true;
     }
 

@@ -316,7 +316,11 @@ final class LinkImporter {
                     }
                 }
             }
-            if ($action !== '' && !empty($params)) {
+            // The page is Google's, but its text is whatever the file's owner made it: the form is only
+            // followed when it goes to one of Google's own hosts (the cookies from the first request go along).
+            $actionHost = strtolower((string) wp_parse_url($action, PHP_URL_HOST));
+            $ownHost    = (string) wp_parse_url($action, PHP_URL_SCHEME) === 'https' && preg_match('/(^|\.)(google\.com|googleusercontent\.com)$/', $actionHost) === 1;
+            if ($ownHost && !empty($params)) {
                 $direct2 = add_query_arg($params, $action);
                 return array('url' => $direct2, 'cookies' => $cookies, 'provider' => 'google-drive');
             }

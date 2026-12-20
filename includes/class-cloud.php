@@ -224,6 +224,7 @@ final class Cloud {
      * @throws \Throwable On failure, with a readable message.
      */
     public static function test(array $config): array {
+        $config['sftp_trust_new'] = true; // Only a test may meet an unconfirmed server: it shows the fingerprint to the admin.
         $destination = self::destination($config);
         $message     = $destination->test();
         return array(

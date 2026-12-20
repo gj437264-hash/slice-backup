@@ -900,7 +900,7 @@ $slice_backup_problems = array_filter(
                             ?>
                             <label class="slicebk-inline-check"><input type="checkbox" name="sftp_forget_key" value="1"> <?php esc_html_e('Forget host key', 'slice-backup'); ?></label>
                         <?php else : ?>
-                            <?php esc_html_e('The server\'s fingerprint is remembered on the first successful connection, and later connections to a server with a different key are refused.', 'slice-backup'); ?>
+                            <?php esc_html_e('Click Test connection, check the fingerprint it shows and save the settings: the key is then remembered, no password is sent to a server before that, and connections to a server with a different key are refused.', 'slice-backup'); ?>
                         <?php endif; ?>
                     </p>
                 </div>

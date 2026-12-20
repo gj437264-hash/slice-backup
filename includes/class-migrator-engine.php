@@ -1998,6 +1998,10 @@ class MigratorEngine {
         foreach (DbUtil::optionsTables($stagePrefix) as $table) {
             $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE option_name = %s', $table, 'rewrite_rules'));
         }
+        // This site's own Slice Backup settings stay as they are: the bundle's copy (another site's, or an
+        // attacker's: cloud destination, schedule, transfer key, webhook) is dropped before the swap.
+        DbUtil::carryOwnOptions($stagePrefix);
+        RestoreLog::add($job, RestoreLog::INFO, 'Slice Backup\'s own settings were kept as they are on this site; the ones in the bundle were not used.');
         $job->data['summary']['replace'] = $stats;
         if ($stats['from'] !== '' && $stats['from'] !== $stats['to']) {
             RestoreLog::add($job, RestoreLog::INFO, sprintf('Addresses changed from %s to %s: %d rows updated in %d tables, %d malformed serialized values left unchanged, %d errors.', $stats['from'], $stats['to'], (int) $stats['rowsUpdated'], (int) $stats['tables'], (int) $stats['skippedSerialized'], (int) $stats['errors']));

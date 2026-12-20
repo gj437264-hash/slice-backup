@@ -4,7 +4,7 @@ Tags: backup, migration, restore, cloud backup, encryption
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.0.0
+Stable tag: 2.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -60,7 +60,7 @@ Important: if the passphrase of an encrypted backup is lost, the backup cannot b
 = Your own cloud storage =
 
 * **S3-compatible:** Amazon S3, Cloudflare R2, Google Cloud Storage (HMAC keys), Wasabi, Backblaze B2, DigitalOcean Spaces, MinIO and other S3-compatible servers.
-* **SFTP / SSH:** password or private key. The server's host key is remembered, and the connection is refused if it changes.
+* **SFTP / SSH:** password or private key. Confirm the server's host key with "Test connection" and save: no login is tried before that, and the connection is refused if the key changes.
 * **Dropbox:** through a Dropbox app in your own account, limited to its App folder. No app secret is needed.
 
 "Test connection" writes, lists and deletes a test file and shows the provider's own error. Large bundles are uploaded in resumable parts.
@@ -199,7 +199,7 @@ Each external service below is contacted only after you configure or explicitly 
 
 **SFTP.** Contacted only when you configure an SFTP destination and run a backup, restore or "Test Connection". Slice Backup connects to the host and port you enter and sends the user name and the password or private key you provide, then transfers the bundle's bytes. This is typically your own server or one operated by your own host; review its operator's terms and privacy policy.
 
-**Site-to-site transfer.** Contacted only when you create or enter a valid transfer key. Slice Backup then sends (or receives) the backup bundle directly between the two WordPress sites you control, over the REST API of the other site, with each request signed using HMAC-SHA256. The host contacted is the address of the other site, which you supply; it must be a public https address (a private-network or http address is refused unless a developer allows it with the `slice_backup_peer_allow_insecure` filter).
+**Site-to-site transfer.** Contacted only when you create or enter a valid transfer key. Slice Backup then sends (or receives) the backup bundle directly between the two WordPress sites you control, over the REST API of the other site, with each request, and each answer, signed using HMAC-SHA256. The host contacted is the address of the other site, which you supply; it must be a public https address (a private-network or http address is refused unless a developer allows it with the `slice_backup_peer_allow_insecure` filter).
 
 **Webhooks.** Contacted only when you configure a webhook URL. After each scheduled backup, Slice Backup sends a JSON summary to that URL via an HTTP POST: whether the backup succeeded or failed, your site's URL, the time, the bundle's file name and size, whether it was encrypted and uploaded to cloud storage, the job's identifier, and any error or warning text. No backup content, download link or other site data is sent. Since the URL is one you supply, review that destination's own terms and privacy policy.
 
@@ -221,6 +221,15 @@ Filters: `slice_backup_required_capability`, `slice_backup_chunk_size`, `slice_b
 Actions: `slice_backup_before_export`, `slice_backup_after_export`, `slice_backup_before_restore`, `slice_backup_after_restore`.
 
 == Changelog ==
+
+= 2.1.0 =
+Follow-up security release.
+* Site-to-site transfer: the receiving site now signs every answer (HMAC-SHA256 over the body, the HTTP status, the route and the request's own nonce), and the sending site checks it before using a bundle chunk, a size, a file name or a job state. A wrong signature is always refused; a missing one is accepted only from an older Slice Backup over https. Over plain http (allowed only with the `slice_backup_peer_allow_insecure` filter) both sites need 2.1.
+* Backups and restores no longer move Slice Backup's own options: this site's settings (with the sealed cloud secrets), transfer key, redirect rules and job state are left out of a bundle, and a restore keeps this site's own copy instead of the bundle's (also for bundles made by earlier versions). A bundle from another site can no longer change your cloud destination, schedule, webhook or transfer key.
+* Database backup: a table without a primary key is now read in a fixed order (by every column), and a table with a composite primary key in key order, so rows can no longer be read twice or skipped when the table is dumped over several requests.
+* "Undo this restore": the safety-copy record is checked before an undo or a discard uses it; it may only name folders directly inside the plugins or themes folder (and their hidden "old" copy) and tables of this site or this plugin's own safety-copy tables.
+* SFTP: no password or key is sent to a server until its host key has been confirmed. Click "Test connection", check the fingerprint and save the settings. Backups and restores no longer trust a new server on their own (an existing destination that never saved a fingerprint must be tested once and saved again).
+* "Import from a link": the confirmation form of a Google Drive page is followed only when it goes to a Google host over https.
 
 = 2.0.0 =
 Security release. It includes everything in 1.2.0 (Basic and Advanced views, verification and a health summary, recovery points before updates, the address check and optional redirects) and fixes the findings of a full security audit.
@@ -252,6 +261,9 @@ Security release. It includes everything in 1.2.0 (Basic and Advanced views, ver
 Older versions are listed in changelog.txt, included with the plugin.
 
 == Upgrade Notice ==
+
+= 2.1.0 =
+Site-to-site answers are now signed, your Slice Backup settings are no longer put in bundles or replaced by a restore, and SFTP servers must be confirmed with "Test connection" before a login is tried (re-test and save an existing SFTP destination once).
 
 = 2.0.0 =
 Security release: a restore can no longer run statements on tables outside the bundle's own copy or copy PHP files from media folders, bundles that do not fit the disk are refused, and site-to-site keys are short-lived, https-only and stop after the restore starts. Includes everything in 1.2.0.

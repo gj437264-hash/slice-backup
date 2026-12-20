@@ -2,8 +2,8 @@
 /**
  * SFTP destination (any SSH server), using the bundled phpseclib library.
  *
- * The server's host key fingerprint is pinned on the first successful connection
- * (trust on first use); later connections to a server with a different key are refused,
+ * The server's host key fingerprint is pinned when the admin tests the connection and saves
+ * the settings; no login is tried before that, and later connections to a server with a different key are refused,
  * which protects against man-in-the-middle attacks.
  *
  * @package SliceBackup
@@ -107,6 +107,15 @@ final class SftpDestination implements Destination {
             );
         }
 
+        // The password or key is only sent to a server whose host key was confirmed. The first time, the
+        // admin sees the fingerprint after "Test connection" and keeps it by saving the settings; a
+        // backup, a restore or a test of another host never trusts a new server on its own.
+        if ($pinned === '' && empty($this->config['sftp_trust_new'])) {
+            throw new \RuntimeException(
+                esc_html__('This SFTP server\'s identity has not been confirmed yet, so no login was tried. Click "Test connection", check the fingerprint it shows, then save the settings.', 'slice-backup')
+            );
+        }
+
         $user = (string) $this->config['sftp_user'];
         if ((string) $this->config['sftp_auth'] === 'key') {
             try {
@@ -121,11 +130,6 @@ final class SftpDestination implements Destination {
 
         if (!$sftp->login($user, $credential)) {
             throw new \RuntimeException(esc_html__('SFTP login failed. Check the username and password or key.', 'slice-backup'));
-        }
-
-        if ($pinned === '') {
-            Plugin::pinSftpFingerprint($this->fingerprint);
-            $this->config['sftp_fingerprint'] = $this->fingerprint;
         }
 
         $this->sftp = $sftp;
