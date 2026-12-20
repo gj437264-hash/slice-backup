@@ -124,7 +124,7 @@ Scheduled backups use WP-Cron, which is normally triggered by site activity. For
 
 = How do I know my site is protected? =
 
-The Slice Backup screen opens with a protection summary: when the last backup succeeded and when one was last verified, when the next scheduled run is due, where the backups are stored, whether the newest backup is encrypted, the retention rules and any recent failures. It reads only what is stored on this site, so it never contacts your cloud storage when the page opens. It shows "at risk" when there is no recent verified backup, the schedule is late, or the latest attempt failed, and "needs attention" for things like having no cloud copy.
+The System tab starts with a protection summary: when the last backup succeeded and when one was last verified, when the next scheduled run is due, where the backups are stored, whether the newest backup is encrypted, the retention rules and any recent failures. It reads only what is stored on this site, so it never contacts your cloud storage when the page opens. It shows "at risk" when there is no recent verified backup, the schedule is late, or the latest attempt failed, and "needs attention" for things like having no cloud copy.
 
 = Does a backup list my site's web addresses? =
 

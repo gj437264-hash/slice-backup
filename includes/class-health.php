@@ -193,7 +193,7 @@ final class Health {
 
         // 3. Schedule.
         if (empty($f['scheduled'])) {
-            $row('schedule', __('Next scheduled run', 'slice-backup'), 'warn', __('No schedule. Backups only happen when you start them.', 'slice-backup'));
+            $row('schedule', __('Next scheduled run', 'slice-backup'), 'warn', __('No schedule. Slice Backup only runs when you start it. If your host already backs up this site every day, that may be enough.', 'slice-backup'));
         } elseif (empty($f['nextRun'])) {
             $row('schedule', __('Next scheduled run', 'slice-backup'), 'bad', __('A schedule is on, but nothing is queued. Re-save the schedule settings.', 'slice-backup'));
         } elseif ((int) $f['nextRun'] < $now - HOUR_IN_SECONDS) {
@@ -217,7 +217,7 @@ final class Health {
                 (string) $f['cloud']
             ));
         } else {
-            $row('storage', __('Storage', 'slice-backup'), 'warn', __('Only on this server. If the server is lost, the backups are lost too. Add cloud storage under Settings.', 'slice-backup'));
+            $row('storage', __('Storage', 'slice-backup'), 'warn', __('Only on this server. Your host may also back up this site, but for a copy you control, add cloud storage under Settings or download your backups.', 'slice-backup'));
         }
 
         // 5. Encryption (of the newest backup).
@@ -319,7 +319,7 @@ final class Health {
             $summary  = (string) ($issues[0] ?? '');
         } elseif ($worst === 'warn') {
             $state    = 'warn';
-            $headline = __('Protected, but needs attention', 'slice-backup');
+            $headline = __('Protected, with a few suggestions', 'slice-backup');
             $summary  = (string) ($issues[0] ?? __('See the items marked below.', 'slice-backup'));
         } else {
             $state    = 'ok';

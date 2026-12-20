@@ -1926,6 +1926,10 @@
 	font-size: 32px;
 }
 
+.slicebk-health__host {
+	margin: 12px 0 0;
+}
+
 .slicebk-health--ok .slicebk-health__icon {
 	color: var(--slicebk-ok);
 }
