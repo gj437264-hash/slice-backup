@@ -31,13 +31,13 @@ final class SystemCheck {
         $rows = array();
 
         $php       = PHP_VERSION;
-        $phpStatus = version_compare($php, SLICE_BACKUP_MIN_PHP, '<') ? 'fail' : (version_compare($php, '8.1', '<') ? 'warn' : 'ok');
+        $phpStatus = version_compare($php, SLICE_BACKUP_MIN_PHP, '<') ? 'fail' : 'ok';
         $rows[]    = self::row(
             'php',
             __('PHP version', 'slice-backup'),
             $php,
             $phpStatus,
-            $phpStatus === 'warn' ? __('Supported, but this PHP version no longer receives security updates. Ask your host for PHP 8.1 or newer.', 'slice-backup') : ''
+            $phpStatus === 'fail' ? __('This PHP version is too old for Slice Backup. Ask your host for the PHP version named in the plugin requirements, or a newer one.', 'slice-backup') : ''
         );
 
         $rows[] = self::row('wp', __('WordPress version', 'slice-backup'), get_bloginfo('version'), version_compare(get_bloginfo('version'), SLICE_BACKUP_MIN_WP, '<') ? 'fail' : 'ok');

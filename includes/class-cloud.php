@@ -151,7 +151,7 @@ final class Cloud {
     public static function config(): array {
         $cloud = Plugin::settings()['cloud'];
         foreach (array('secret_key', 'sftp_password', 'sftp_key', 'sftp_key_pass', 'dropbox_refresh') as $secret) {
-            $cloud[$secret] = Crypto::open((string) ($cloud[$secret . '_sealed'] ?? ''));
+            $cloud[$secret] = Plugin::openSecret((string) ($cloud[$secret . '_sealed'] ?? ''));
             unset($cloud[$secret . '_sealed']);
         }
         return $cloud;
@@ -316,10 +316,11 @@ final class Cloud {
      *
      * @template T
      * @param callable(): T $operation
+     * @param float|null    $deadline When the step must end (microtime). The wait between tries never runs past it.
      * @return T
      * @throws \Throwable The last error.
      */
-    public static function withRetry(callable $operation) {
+    public static function withRetry(callable $operation, ?float $deadline = null) {
         $attempt = 0;
         while (true) {
             try {
@@ -330,7 +331,13 @@ final class Cloud {
                 if (!$transient || $attempt >= 3) {
                     throw $e;
                 }
-                sleep($attempt * 2);
+                $wait = (float) ($attempt * 2);
+                if ($deadline !== null) {
+                    $wait = min($wait, max(0.0, $deadline - microtime(true)));
+                }
+                if ($wait > 0) {
+                    usleep((int) ($wait * 1000000));
+                }
             }
         }
     }

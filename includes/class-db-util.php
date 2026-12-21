@@ -21,6 +21,9 @@ if (!defined('ABSPATH')) {
  * Database utility helpers.
  */
 final class DbUtil {
+    /** @var array<string, array<int, array{name: string, type: string}>> Column lists read during this request. */
+    private static $columnCache = array();
+
     /**
      * Whether a table exists and actually holds data the normal way (a real table, not
      * just a name SHOW TABLES happens to list). Used to confirm a RENAME TABLE really
@@ -134,6 +137,11 @@ final class DbUtil {
     public static function columns(string $table): array {
         global $wpdb;
 
+        // A step asks for the same table twice (primary key, then column list): ask the server once.
+        if (isset(self::$columnCache[$table])) {
+            return self::$columnCache[$table];
+        }
+
         $rows    = $wpdb->get_results($wpdb->prepare('SHOW COLUMNS FROM %i', $table));
         $columns = array();
         foreach ((array) $rows as $row) {
@@ -144,7 +152,21 @@ final class DbUtil {
                 );
             }
         }
+        if ($columns !== array()) { // A failed read is not remembered.
+            if (count(self::$columnCache) >= 20) {
+                self::$columnCache = array();
+            }
+            self::$columnCache[$table] = $columns;
+        }
         return $columns;
+    }
+
+    /**
+     * Forgets the column lists kept for this request. Call it after a table is created,
+     * altered, dropped or renamed within the same request.
+     */
+    public static function flushSchemaCache(): void {
+        self::$columnCache = array();
     }
 
     /**

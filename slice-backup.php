@@ -5,7 +5,7 @@
  * Description:       Back up, restore and migrate WordPress in small resumable steps — encrypted, scheduled, and sent to your own cloud storage, SFTP server, Dropbox or another site.
  * Version:           2.4.0
  * Requires at least: 6.2
- * Requires PHP:      7.4
+ * Requires PHP:      8.2
  * Author:            Ganesh Jadhav & Team
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
@@ -27,7 +27,7 @@ define('SLICE_BACKUP_VERSION', '2.4.0');
 define('SLICE_BACKUP_FILE', __FILE__);
 define('SLICE_BACKUP_PATH', plugin_dir_path(__FILE__));
 define('SLICE_BACKUP_URL', plugin_dir_url(__FILE__));
-define('SLICE_BACKUP_MIN_PHP', '7.4.0');
+define('SLICE_BACKUP_MIN_PHP', '8.2.0');
 define('SLICE_BACKUP_MIN_WP', '6.2');
 
 // Stop early on old PHP instead of failing with a parse error in the class files.

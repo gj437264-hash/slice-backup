@@ -3,7 +3,7 @@ Contributors: gj437264
 Tags: backup, migration, restore, cloud backup, encryption
 Requires at least: 6.2
 Tested up to: 7.2
-Requires PHP: 7.4
+Requires PHP: 8.2
 Stable tag: 2.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -165,6 +165,10 @@ Settings, scheduled tasks, and temporary files are removed. Backup bundles are r
 = Does the plugin send data anywhere? =
 
 Only to destinations that you explicitly configure or use: your own cloud storage account, your SFTP server, your Dropbox account, a share link you paste in, another WordPress site for which you have created a transfer key, the email address you configure for notifications, or the webhook URL you configure. Slice Backup does not send your backup data to the plugin authors. See "External services" below for details on each one.
+
+= How do I report a security vulnerability? =
+
+Please do not open a public support topic for a security problem. Email gj437264+slice-backup-bugs@gmail.com with the plugin version, the steps to reproduce and the impact you see. We follow coordinated disclosure: we will work on a fix with you and publish details after a fixed version is available. See `SECURITY.md` in the plugin folder for more.
 
 == Screenshots ==
 

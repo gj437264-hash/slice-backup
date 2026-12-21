@@ -247,7 +247,8 @@ final class S3Destination implements Destination {
                 $etag   = Cloud::withRetry(
                     static function () use ($client, $key, $id, $number, $body): string {
                         return $client->uploadPart($key, $id, $number, $body);
-                    }
+                    },
+                    $deadline
                 );
                 $state['etags'][(string) $number] = $etag;
                 $state['part']   = $number + 1;
@@ -297,7 +298,8 @@ final class S3Destination implements Destination {
             $body  = Cloud::withRetry(
                 static function () use ($client, $key, $start, $end): string {
                     return $client->getRange($key, $start, $end);
-                }
+                },
+                $deadline
             );
             Cloud::assertRangeLength($body, $start, $end);
             Cloud::appendChunk($target, $body);

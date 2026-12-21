@@ -529,7 +529,28 @@ final class Plugin {
         if (defined('SLICE_BACKUP_ENCRYPTION_PASSPHRASE') && is_string(SLICE_BACKUP_ENCRYPTION_PASSPHRASE) && SLICE_BACKUP_ENCRYPTION_PASSPHRASE !== '') {
             return SLICE_BACKUP_ENCRYPTION_PASSPHRASE;
         }
-        return Crypto::open((string) self::settings()['encryption']['passphrase_sealed']);
+        return self::openSecret((string) self::settings()['encryption']['passphrase_sealed']);
+    }
+
+    /** @var array<string, string> Decrypted secrets for this request, keyed by the sealed value. */
+    private static $openedSecrets = array();
+
+    /**
+     * Crypto::open() with the result kept for the rest of the request, so settings that are
+     * read several times (cloud keys, passphrase) are decrypted once. The key is the sealed
+     * value itself, so a changed secret is never served from here. Nothing is stored beyond the request.
+     */
+    public static function openSecret(string $sealed): string {
+        if ($sealed === '') {
+            return '';
+        }
+        if (!isset(self::$openedSecrets[$sealed])) {
+            if (count(self::$openedSecrets) >= 32) {
+                self::$openedSecrets = array();
+            }
+            self::$openedSecrets[$sealed] = Crypto::open($sealed);
+        }
+        return self::$openedSecrets[$sealed];
     }
 
     /**
@@ -542,7 +563,7 @@ final class Plugin {
         $s['encryption']['has_passphrase']  = self::storedPassphrase() !== '';
         $s['encryption']['from_constant']   = defined('SLICE_BACKUP_ENCRYPTION_PASSPHRASE');
         $has = static function (string $sealed): bool {
-            return $sealed !== '' && Crypto::open($sealed) !== '';
+            return $sealed !== '' && self::openSecret($sealed) !== '';
         };
         $s['cloud']['has_secret']        = $has((string) $s['cloud']['secret_key_sealed']);
         $s['cloud']['has_sftp_password'] = $has((string) $s['cloud']['sftp_password_sealed']);

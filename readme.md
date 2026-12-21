@@ -1,14 +1,14 @@
 # Slice Backup – Backup, Restore & Migration
 
 [![WordPress](https://img.shields.io/badge/WordPress-6.2%2B-21759B?logo=wordpress&logoColor=white)](https://wordpress.org/)
-[![PHP](https://img.shields.io/badge/PHP-7.4%2B-777BB4?logo=php&logoColor=white)](https://www.php.net/)
+[![PHP](https://img.shields.io/badge/PHP-8.2%2B-777BB4?logo=php&logoColor=white)](https://www.php.net/)
 [![License](https://img.shields.io/badge/License-GPLv2%2B-blue)](https://www.gnu.org/licenses/gpl-2.0.html)
 
 **Contributors:** gj437264  
 **Tags:** backup, migration, restore, cloud backup, encryption  
 **Requires at least:** 6.2  
 **Tested up to:** 7.2  
-**Requires PHP:** 7.4  
+**Requires PHP:** 8.2  
 **Stable tag:** 2.4.0
 **License:** GPLv2 or later
 

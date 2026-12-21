@@ -19,6 +19,9 @@ if (!defined('ABSPATH')) {
  * S3 API requests.
  */
 final class S3Client {
+    /** Seconds one listing may take before it stops with an error (each page can be 1000 keys). */
+    private const LIST_TIME_BUDGET = 30.0;
+
     /** @var string e.g. https://s3.us-east-1.amazonaws.com */
     private $endpoint;
     /** @var string */
@@ -231,9 +234,15 @@ final class S3Client {
      * @return array<int, array{key: string, size: float, modified: int}>
      */
     public function listObjects(string $prefix): array {
-        $items  = array();
-        $marker = '';
+        $items   = array();
+        $marker  = '';
+        $started = microtime(true);
         for ($page = 0; $page < 100; $page++) {
+            // A very large bucket must not hold one request open for ever: stop with a clear
+            // message instead of returning a listing that is silently incomplete.
+            if ($page > 0 && microtime(true) - $started > self::LIST_TIME_BUDGET) {
+                throw new \RuntimeException(esc_html__('The storage listing is too large to read in one go. Use a more specific folder (prefix) for the backups, or remove old objects from the bucket.', 'slice-backup'));
+            }
             $query = array('prefix' => $prefix, 'max-keys' => '1000');
             if ($marker !== '') {
                 $query['marker'] = $marker;
