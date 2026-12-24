@@ -1331,6 +1331,37 @@
 	color: var(--slicebk-fail);
 }
 
+/* Job result notice and confirmations ----------------------------------- */
+
+.slicebk-notice {
+	margin-bottom: 20px;
+	border-inline-start: 4px solid var(--slicebk-warn);
+}
+
+.slicebk-notice.is-fail {
+	border-inline-start-color: var(--slicebk-fail);
+}
+
+.slicebk-notice.is-fail .slicebk-card__title .dashicons {
+	color: var(--slicebk-fail);
+}
+
+.slicebk-notice.is-warn .slicebk-card__title .dashicons {
+	color: var(--slicebk-warn);
+}
+
+.slicebk-notice__list {
+	margin: 0 0 12px;
+	padding-inline-start: 18px;
+	list-style: disc;
+}
+
+/* Confirmation messages use blank lines between the separate facts. */
+.slicebk-dialog p {
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+}
+
 /* Job progress ---------------------------------------------------------- */
 
 .slicebk-job {

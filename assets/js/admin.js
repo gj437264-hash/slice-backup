@@ -235,6 +235,7 @@
 		$('#slicebk-dialog-title').textContent = options.title;
 		$('#slicebk-dialog-message').textContent = options.message;
 		var confirmBtn = $('#slicebk-dialog-confirm');
+		dialog.querySelector('button[value="cancel"]').textContent = options.cancelLabel || __('Cancel', D);
 		confirmBtn.textContent = options.confirmLabel || __('Continue', D);
 		confirmBtn.classList.toggle('slicebk-button-danger', !!options.danger);
 
@@ -377,6 +378,7 @@
 			Jobs.token = token;
 			Jobs.handlers = handlers;
 			state.busy = true;
+			hideJobNotice();
 			Jobs.render(job);
 			$('#slicebk-job').hidden = false;
 			Jobs.startClock(job.created);
@@ -463,17 +465,20 @@
 				} else {
 					toast(__('Finished.', D));
 				}
-				(job.warnings || []).forEach(function (w) { toast(w, 'info'); });
+				// Warnings stay on screen until dismissed: a short-lived message is easy to miss.
+				if ((job.warnings || []).length) {
+					showJobNotice(job);
+				}
 			} else if (job.status === 'cancelled') {
 				toast(__('Cancelled.', D), 'info');
 				if (job.type === 'restore') {
 					showRestoreOutcome(job);
 				}
 			} else {
-				toast(job.error || __('The job failed.', D), 'error');
 				if (job.type === 'restore') {
 					showRestoreOutcome(job);
 				}
+				showJobNotice(job);
 			}
 			if (handlers.onEnd) {
 				handlers.onEnd(job);
@@ -497,6 +502,56 @@
 		}
 	};
 
+	/* What to do after a job fails, by job type. The reason itself comes from the server. */
+	var jobNextSteps = {
+		export: __('Check the System tab for anything marked Failed or Warning and make sure the server has free space, then create the backup again.', D),
+		restore: __('Read what happened on the Restore tab. If "Undo this restore" is offered there, you can use it to go back. Fix the cause, then restore again.', D),
+		upload: __('Check Settings > Cloud storage with "Test connection", then upload the backup again from Saved backups.', D),
+		download: __('Check Settings > Cloud storage with "Test connection", then download the backup again.', D),
+		pull: __('Make sure the transfer key is still active on the other site and that it is not busy, then try again.', D),
+		link_import: __('Make sure the link is shared with anyone who has it and points to a backup file, then try again.', D)
+	};
+
+	function hideJobNotice() {
+		var box = $('#slicebk-job-notice');
+		if (box) {
+			box.hidden = true;
+		}
+	}
+
+	/* A message that stays until dismissed: why a job failed and what to do, or its warnings. */
+	function showJobNotice(job) {
+		var box = $('#slicebk-job-notice');
+		if (!box) {
+			return;
+		}
+		var failed = job.status !== 'done';
+		var name = jobTitles[job.type] || __('Job', D);
+		box.className = 'slicebk-card slicebk-notice ' + (failed ? 'is-fail' : 'is-warn');
+		box.textContent = '';
+		box.appendChild(el('h2', { className: 'slicebk-card__title' }, [
+			icon(failed ? 'dashicons-dismiss' : 'dashicons-warning'),
+			/* translators: %s: job, for example "Creating backup". */
+			sprintf(failed ? __('%s: failed', D) : __('%s: finished with warnings', D), name)
+		]));
+		if (failed) {
+			box.appendChild(el('p', { text: job.error || __('The job failed.', D) }));
+		}
+		if ((job.warnings || []).length) {
+			box.appendChild(el('ul', { className: 'slicebk-notice__list' }, job.warnings.map(function (w) { return el('li', { text: w }); })));
+		}
+		if (failed && jobNextSteps[job.type]) {
+			box.appendChild(el('p', {}, [el('strong', { text: __('What to do next:', D) + ' ' }), jobNextSteps[job.type]]));
+		}
+		box.appendChild(el('p', { className: 'slicebk-inline' }, [
+			failed ? el('button', { type: 'button', className: 'button', 'data-go-tab': 'system', text: __('Open system checks', D) }) : null,
+			el('button', { type: 'button', className: 'button', text: __('Dismiss', D), onClick: hideJobNotice })
+		]));
+		box.hidden = false;
+		announce(box.querySelector('h2').textContent + (failed && job.error ? '. ' + job.error : ''));
+		box.focus();
+	}
+
 	var cancelBtn = $('#slicebk-job-cancel');
 	if (cancelBtn) {
 		cancelBtn.addEventListener('click', function () {
@@ -504,6 +559,7 @@
 				title: __('Cancel this job?', D),
 				message: __('Cancelling a backup removes its unfinished files. Cancelling a restore before the switch-over leaves this site\'s database, plugins and themes as they were. After the switch-over, the restored site stays live and you can still undo it. Media and other files copied straight into place stay as they are.', D),
 				confirmLabel: __('Cancel job', D),
+				cancelLabel: __('Keep running', D),
 				danger: true
 			}).then(function (ok) {
 				if (ok) {
@@ -815,10 +871,37 @@
 				return;
 			}
 			if (data.push && data.push_restore) {
-				// Overwriting another site deserves an explicit confirmation.
+				confirmOverwriteAndSend(data);
+				return;
+			}
+			startExportJob(data);
+		}
+
+		/* Overwriting another site: ask it who it is, then name it and what is replaced there. */
+		function confirmOverwriteAndSend(data) {
+			var button = $('#slicebk-push-start');
+			button.disabled = true;
+			request('slice_backup_peer_check', { key: data.push_key }).then(function (info) {
+				button.disabled = false;
+				if (info.busy) {
+					toast(__('The other site is busy with another backup or restore. Try again when it has finished.', D), 'error');
+					return;
+				}
+				var chosen = selectedComponents();
+				var parts = chosen.filter(function (key) { return key !== 'root_files' && key !== 'wp_core'; }).map(componentLabel);
+				var message = [
+					/* translators: 1: other site's name, 2: its address, 3: this site's address. */
+					sprintf(__('%1$s (%2$s) will be overwritten with a copy of %3$s.', D), info.name || info.site, info.site, cfg.siteUrl),
+					/* translators: %s: list of parts, for example "Database, Plugins". */
+					sprintf(__('Replaced there: %s.', D), parts.join(', '))
+				];
+				if (chosen.indexOf('db') !== -1) {
+					message.push(__('Its users are replaced too: log in there with an account from this site.', D));
+				}
+				message.push(__('WordPress core and server config files are not applied there. This cannot be undone from this screen.', D));
 				confirmDialog({
 					title: __('Overwrite the other site?', D),
-					message: __('After the backup arrives, the other site is replaced with this one. This cannot be undone there.', D),
+					message: message.join('\n\n'),
 					confirmLabel: __('Send and restore', D),
 					danger: true
 				}).then(function (ok) {
@@ -826,9 +909,10 @@
 						startExportJob(data);
 					}
 				});
-				return;
-			}
-			startExportJob(data);
+			}).catch(function (error) {
+				button.disabled = false;
+				toast(error.message, 'error');
+			});
 		}
 
 		function startExportJob(data) {
@@ -1567,6 +1651,21 @@
 			var inPlace = chosen.filter(function (k) { return undoable.indexOf(k) === -1; }).map(componentLabel);
 			/* translators: 1: site address, 2: list of parts, for example "Database, Plugins". */
 			var message = [sprintf(__('This replaces the following on %1$s: %2$s.', D), cfg.siteUrl, chosen.map(componentLabel).join(', '))];
+			/* translators: %s: backup file name. */
+			var origin = [sprintf(__('Backup file: %s', D), state.selectedBundle)];
+			var made = state.manifest && state.manifest.createdAt ? new Date(state.manifest.createdAt) : null;
+			if (state.manifest && state.manifest.siteurl) {
+				/* translators: %s: address of the site the backup was made on. */
+				origin.push(sprintf(__('Made on: %s', D), state.manifest.siteurl));
+			}
+			if (made && !isNaN(made)) {
+				/* translators: %s: date and time. */
+				origin.push(sprintf(__('Made at: %s', D), made.toLocaleString()));
+			}
+			message.unshift(origin.join('\n'));
+			if (chosen.indexOf('db') !== -1) {
+				message.push(__('All users on this site are replaced, so you will be logged out.', D));
+			}
 			if (canUndo.length) {
 				/* translators: %s: list of parts, for example "Database, Plugins". */
 				message.push(sprintf(__('These parts can be undone for 7 days with “Undo this restore”: %s.', D), canUndo.join(', ')));
@@ -1578,7 +1677,7 @@
 
 			confirmDialog({
 				title: __('Restore this backup?', D),
-				message: message.join(' '),
+				message: message.join('\n\n'),
 				confirmLabel: __('Restore now', D),
 				danger: true
 			}).then(function (ok) {
@@ -2502,7 +2601,18 @@
 				body.appendChild(el('p', {}, [
 					button(paths.active ? __('Turn off', D) : __('Turn on', D), function () { run('paths_toggle', { active: paths.active ? '0' : '1' }); }),
 					' ',
-					button(__('Remove the list', D), function () { run('paths_clear'); }, 'button-link slicebk-link-danger')
+					button(__('Remove the list', D), function () {
+						confirmDialog({
+							title: __('Remove the redirect list?', D),
+							message: sprintf(__('All %d stored page redirects are deleted. You can create them again from the last address check.', D), paths.count),
+							confirmLabel: __('Remove', D),
+							danger: true
+						}).then(function (ok) {
+							if (ok) {
+								run('paths_clear');
+							}
+						});
+					}, 'button-link slicebk-link-danger')
 				]));
 			}
 		}

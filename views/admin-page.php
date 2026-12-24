@@ -90,8 +90,6 @@ $slice_backup_problems = array_filter(
         </div>
         <ul class="slicebk-header__meta">
             <li><span class="dashicons dashicons-admin-links" aria-hidden="true"></span><?php echo esc_html((string) wp_parse_url($view['siteUrl'], PHP_URL_HOST)); ?></li>
-            <li><?php echo esc_html('PHP ' . PHP_VERSION); ?></li>
-            <li><?php echo esc_html('v' . SLICE_BACKUP_VERSION); ?></li>
         </ul>
     </header>
     <hr class="wp-header-end">
@@ -154,6 +152,9 @@ $slice_backup_problems = array_filter(
             <button type="button" class="button-link slicebk-link-danger" id="slicebk-job-cancel"><?php esc_html_e('Cancel', 'slice-backup'); ?></button>
         </div>
     </div>
+
+    <!-- A failure or warnings from the last job. Stays until dismissed. -->
+    <div class="slicebk-card slicebk-notice" id="slicebk-job-notice" tabindex="-1" hidden></div>
 
     <!-- BACK UP -->
     <section class="slicebk-panel" id="slicebk-panel-export" role="tabpanel" aria-labelledby="slicebk-tab-export" hidden>
@@ -548,7 +549,10 @@ $slice_backup_problems = array_filter(
                         </ul>
                         <label class="slicebk-check">
                             <input type="checkbox" id="slicebk-restore-confirm">
-                            <span><strong><?php esc_html_e('I understand this overwrites this site', 'slice-backup'); ?></strong></span>
+                            <span><strong><?php
+                            /* translators: %s: this site's host name. */
+                            echo esc_html(sprintf(__('I understand this overwrites %s', 'slice-backup'), (string) wp_parse_url($view['siteUrl'], PHP_URL_HOST)));
+                            ?></strong></span>
                         </label>
                         <button type="submit" class="button button-primary button-hero slicebk-button-danger" id="slicebk-restore-start" aria-describedby="slicebk-restore-start-help" disabled>
                             <span class="dashicons dashicons-update" aria-hidden="true"></span> <?php esc_html_e('Restore now', 'slice-backup'); ?>
@@ -1316,6 +1320,7 @@ $slice_backup_problems = array_filter(
     <!-- SYSTEM -->
     <section class="slicebk-panel" id="slicebk-panel-system" role="tabpanel" aria-labelledby="slicebk-tab-system" hidden>
         <p class="slicebk-panel__intro"><?php esc_html_e('Checks whether this server can create and restore backups, and what to do if something needs fixing.', 'slice-backup'); ?></p>
+        <p class="slicebk-muted slicebk-small"><?php echo esc_html('Slice Backup ' . SLICE_BACKUP_VERSION . ' · PHP ' . PHP_VERSION); ?></p>
     <?php if (!empty($slice_backup_problems)) : ?>
         <div class="notice notice-error inline">
             <p><strong><?php esc_html_e('This server needs attention before backups will work.', 'slice-backup'); ?></strong> <?php esc_html_e('The checks marked Failed below say what to fix.', 'slice-backup'); ?></p>
