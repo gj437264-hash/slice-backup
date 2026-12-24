@@ -95,7 +95,8 @@ final class RestoreLog {
             $job->id,
             gmdate('Y-m-d H:i:s', $job->created ?: time()),
             gmdate('Y-m-d H:i:s'),
-            $status !== '' ? $status : $job->status,
+            // The engine saves a successful report before it marks the job complete.
+            $status !== '' ? $status : ($job->status === 'running' && $job->error === '' ? 'completed' : $job->status),
             $job->error !== '' ? ' (' . $job->error . ')' : '',
             (string) ($job->options['_siteUrl'] ?? home_url()),
             PHP_VERSION,
@@ -111,6 +112,9 @@ final class RestoreLog {
             return '';
         }
         fwrite($out, $header); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+        if ($job->type === 'restore') {
+            fwrite($out, self::summaryText($job)); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+        }
         stream_copy_to_stream($in, $out);
 
         $actions = array_filter((array) ($job->data['actions'] ?? array()), static function ($a): bool {
@@ -128,6 +132,63 @@ final class RestoreLog {
         self::prune();
         $job->data['logFile'] = $name;
         return $name;
+    }
+
+    /**
+     * A plain-language summary of a restore, written above the step-by-step lines. Values that came
+     * from a bundle are kept to one line each.
+     */
+    private static function summaryText(Job $job): string {
+        $summary = (array) ($job->data['summary'] ?? array());
+        $labels  = Plugin::components();
+        $lines   = array();
+        $line    = static function (string $text): string {
+            return trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $text));
+        };
+
+        /* translators: %s: backup file name. */
+        $lines[] = sprintf(__('Backup file: %s', 'slice-backup'), $line((string) ($job->options['filename'] ?? '')));
+
+        if (isset($summary['database'])) {
+            $db = (array) $summary['database'];
+            /* translators: 1: number of database commands, 2: number of errors. */
+            $lines[] = sprintf(__('Database: %1$d commands run, %2$d errors.', 'slice-backup'), (int) ($db['statements'] ?? 0), (int) ($db['errors'] ?? 0));
+            foreach (array_slice((array) ($db['errorSamples'] ?? array()), 0, 10) as $sample) {
+                /* translators: %s: database error message. */
+                $lines[] = sprintf(__('Database error: %s', 'slice-backup'), $line((string) $sample));
+            }
+        }
+        if (!empty($summary['replace']['from']) && ($summary['replace']['from'] !== ($summary['replace']['to'] ?? ''))) {
+            $replace = (array) $summary['replace'];
+            /* translators: 1: old address, 2: new address, 3: rows, 4: tables. */
+            $lines[] = sprintf(__('Addresses: %1$s changed to %2$s (%3$d rows in %4$d tables).', 'slice-backup'), $line((string) $replace['from']), $line((string) ($replace['to'] ?? '')), (int) ($replace['rowsUpdated'] ?? 0), (int) ($replace['tables'] ?? 0));
+        }
+        foreach ((array) ($summary['files'] ?? array()) as $key => $stats) {
+            $label = isset($labels[$key]) ? $labels[$key]['label'] : $line((string) $key);
+            /* translators: 1: part name, 2: files copied, 3: files that failed. */
+            $lines[] = sprintf(__('%1$s: %2$d files restored, %3$d failed.', 'slice-backup'), $label, (int) ($stats['copied'] ?? 0), (int) ($stats['failed'] ?? 0));
+        }
+        $compat = (array) ($job->data['report']['summary'] ?? array());
+        if (!empty($compat)) {
+            /* translators: 1: fine, 2: warnings, 3: conflicts. */
+            $lines[] = sprintf(__('PHP compatibility of plugins and themes: %1$d OK, %2$d warnings, %3$d conflicts.', 'slice-backup'), (int) ($compat['compatibleCount'] ?? 0), (int) ($compat['warningCount'] ?? 0), (int) ($compat['conflictCount'] ?? 0));
+        }
+        foreach ((array) ($job->data['report']['items'] ?? array()) as $item) {
+            if (($item['status'] ?? 'compatible') === 'compatible') {
+                continue;
+            }
+            $lines[] = $line(($item['name'] ?? '') . ': ' . ($item['issue'] ?? '') . ' ' . ($item['actionTaken'] ?? '') . ' ' . ($item['recommendation'] ?? ''));
+        }
+        foreach ((array) ($summary['notes'] ?? array()) as $note) {
+            $lines[] = $line((string) $note);
+        }
+        foreach (array_slice((array) ($summary['skippedEntries'] ?? array()), 0, 50) as $entry) {
+            /* translators: %s: file path inside the backup. */
+            $lines[] = sprintf(__('Damaged file skipped: %s', 'slice-backup'), $line((string) $entry));
+        }
+
+        return __('SUMMARY', 'slice-backup') . "\n" . implode("\n", $lines) . "\n" . str_repeat('=', 72) . "\n\n"
+            . __('STEP BY STEP', 'slice-backup') . "\n";
     }
 
     /**

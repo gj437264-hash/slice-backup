@@ -333,7 +333,7 @@
 				// Cloud and link sources live under Advanced options, so open those first.
 				var sourceButton = $('[data-source="' + source + '"]');
 				if (sourceButton && sourceButton.classList.contains('slicebk-adv-only')) {
-					Advanced.apply('import', true, false);
+					Advanced.apply('import', true);
 				}
 				setSource(source);
 			}
@@ -1973,11 +1973,102 @@
 			]));
 		}
 
+		appendRestoreDetails(wrap, res);
+
 		// job.logUrl (built fresh for this browser) wins over res.logUrl, a snapshot saved
 		// whenever the restore finished, possibly by an unauthenticated background request.
 		appendActionsAndLog(wrap, res.actions || (job && job.actions), (job && job.logUrl) || res.logUrl);
 
 		return wrap;
+	}
+
+	// What happened to each part, the address change and what to look at next.
+	function appendRestoreDetails(wrap, res) {
+		var summary = res.summary || {};
+		var db = summary.database;
+		var files = summary.files || {};
+		var replace = summary.replace;
+
+		var tbody = el('tbody');
+		Object.keys(cfg.components || {}).forEach(function (key) {
+			var text = __('Not part of this restore.', D);
+			if (key === 'db' && db) {
+				/* translators: 1: number of database commands, 2: number of errors. */
+				text = sprintf(__('Replaced: %1$d commands run, %2$d errors.', D), db.statements, db.errors);
+			} else if (files[key]) {
+				/* translators: 1: files copied, 2: files that failed. */
+				text = sprintf(__('%1$d files restored, %2$d failed.', D), files[key].copied || 0, files[key].failed || 0);
+			}
+			tbody.appendChild(el('tr', {}, [
+				el('td', {}, [el('strong', { text: componentLabel(key) })]),
+				el('td', { text: text })
+			]));
+		});
+		wrap.appendChild(el('h3', { className: 'slicebk-subtitle' }, [icon('dashicons-yes'), __('Part by part', D)]));
+		wrap.appendChild(el('div', { className: 'slicebk-table-wrap' }, [
+			el('table', { className: 'slicebk-table slicebk-table--report' }, [
+				el('thead', {}, [el('tr', {}, [
+					el('th', { scope: 'col', text: __('Part', D) }),
+					el('th', { scope: 'col', text: __('Result', D) })
+				])]),
+				tbody
+			])
+		]));
+
+		if (replace && replace.from) {
+			wrap.appendChild(el('h3', { className: 'slicebk-subtitle' }, [icon('dashicons-admin-links'), __('Site address', D)]));
+			wrap.appendChild(el('p', {
+				text: replace.from === replace.to
+					? __('The backup was made at this address, so no links needed changing.', D)
+					/* translators: 1: old address, 2: new address, 3: rows changed, 4: tables. */
+					: sprintf(__('Links were changed from %1$s to %2$s: %3$d rows in %4$d tables.', D), replace.from, replace.to, replace.rowsUpdated || 0, replace.tables || 0)
+			}));
+		}
+
+		var checks = [];
+		if (db) {
+			checks.push(__('Log in with a user account from the backup. The accounts that were on this site before are gone.', D));
+		}
+		checks.push(__('Open the front page and a few posts and pages, and check that they look right.', D));
+		if (db) {
+			checks.push(__('If pages show "Not found", open Settings > Permalinks and click Save Changes.', D));
+		}
+		if (files.uploads) {
+			checks.push(__('Check that images load.', D));
+		}
+		if (files.plugins || files.themes) {
+			checks.push(__('Check the Plugins and Themes screens: everything you need should be active.', D));
+		}
+		if (res.canRollback) {
+			checks.push(__('If something is wrong, use "Undo this restore" on the Restore tab within 7 days.', D));
+		}
+		wrap.appendChild(el('h3', { className: 'slicebk-subtitle' }, [icon('dashicons-editor-ol'), __('What to check now', D)]));
+		wrap.appendChild(el('ol', {}, checks.map(function (check) { return el('li', { text: check }); })));
+	}
+
+	// The saved log, fetched only when the section is opened.
+	function logDetails(logUrl) {
+		var text = el('pre', { className: 'slicebk-log', tabindex: '0', text: __('Loading…', D) });
+		var box = el('details', { className: 'slicebk-details' }, [el('summary', { text: __('Show the step-by-step log', D) }), text]);
+		var loaded = false;
+		box.addEventListener('toggle', function () {
+			if (!box.open || loaded) {
+				return;
+			}
+			loaded = true;
+			window.fetch(logUrl, { credentials: 'same-origin' }).then(function (response) {
+				if (!response.ok) {
+					throw new Error(String(response.status));
+				}
+				return response.text();
+			}).then(function (log) {
+				text.textContent = log;
+			}).catch(function () {
+				loaded = false;
+				text.textContent = __('The log could not be loaded. Log in again, then open "Last restore report" on the Restore tab.', D);
+			});
+		});
+		return box;
 	}
 
 	function appendActionsAndLog(wrap, actions, logUrl) {
@@ -2000,6 +2091,7 @@
 		}
 
 		if (logUrl) {
+			wrap.appendChild(logDetails(logUrl));
 			wrap.appendChild(el('p', {}, [
 				el('a', { className: 'button', href: logUrl, text: __('Download the full report', D) })
 			]));
@@ -2994,23 +3086,7 @@
 	// Only a screen preference: it is kept in this browser and never sent to the server. The
 	// controls stay in the same form while hidden, so a request carries the same fields either way.
 	var Advanced = (function () {
-		var PREFIX = 'slicebk-adv-';
-
-		function remembered(name) {
-			try {
-				return window.localStorage.getItem(PREFIX + name) === '1';
-			} catch (e) {
-				return false;
-			}
-		}
-
-		function remember(name, open) {
-			try {
-				window.localStorage.setItem(PREFIX + name, open ? '1' : '0');
-			} catch (e) { /* storage may be blocked; the choice then lasts for this page only */ }
-		}
-
-		function apply(name, open, save) {
+		function apply(name, open) {
 			var button = $('[data-adv="' + name + '"]');
 			if (!button) {
 				return;
@@ -3032,20 +3108,18 @@
 				}
 				updateRestoreNote();
 			}
-			if (save) {
-				remember(name, open);
-			}
 		}
 
 		document.addEventListener('click', function (event) {
 			var button = event.target.closest ? event.target.closest('[data-adv]') : null;
 			if (button) {
-				apply(button.dataset.adv, button.getAttribute('aria-expanded') !== 'true', true);
+				apply(button.dataset.adv, button.getAttribute('aria-expanded') !== 'true');
 			}
 		});
 
-		apply('export', remembered('export'), false);
-		apply('import', remembered('import'), false);
+		// Always closed when the screen opens, so first-time users see only the simple view.
+		apply('export', false);
+		apply('import', false);
 		return { apply: apply };
 	}());
 

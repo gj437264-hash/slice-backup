@@ -1457,6 +1457,14 @@
 	flex: 1 1 220px;
 }
 
+.slicebk-log {
+	max-height: 360px;
+	overflow: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	font-size: 12px;
+}
+
 /* Use cases and guided flows -------------------------------------------- */
 
 .slicebk-home-heading {
