@@ -226,8 +226,8 @@ final class DbUtil {
             if (!in_array($stage, $staged, true)) {
                 continue;
             }
-            $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE {$name} LIKE %s", $stage, $like)); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Column names are fixed strings above.
-            $wpdb->query($wpdb->prepare("INSERT INTO %i ({$columns}) SELECT {$columns} FROM %i WHERE {$name} LIKE %s AND {$name} NOT LIKE %s", $stage, $live, $like, $notNon)); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Column names are fixed strings above.
+            $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE {$name} LIKE %s", $stage, $like)); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Column names are fixed strings above.
+            $wpdb->query($wpdb->prepare("INSERT INTO %i ({$columns}) SELECT {$columns} FROM %i WHERE {$name} LIKE %s AND {$name} NOT LIKE %s", $stage, $live, $like, $notNon)); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Column names are fixed strings above.
         }
     }
 

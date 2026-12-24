@@ -228,6 +228,9 @@ Actions: `slice_backup_before_export`, `slice_backup_after_export`, `slice_backu
 
 = 2.4.0 =
 Security release: storage endpoints, SFTP, the webhook and encrypted backups.
+* The restore report now shows each part's result, the address change, what to check next and the step-by-step log, and the downloaded report starts with a plain-language summary. A finished restore is no longer logged as "running".
+* Advanced options on Back up and Restore start closed every time.
+* Plugin Check findings cleared.
 * New Home tab, shown first: backup status, the next scheduled run, storage used and the three main actions (Migrate / Export, Import / Restore, Back up now).
 * Step-by-step guides for moving to a new host, copying to staging, scheduling backups, restoring and, on multisite, extracting a subsite, with server checks first and what to do next.
 * Confirmations before a restore or an overwrite of another site now name the site, the backup and the parts replaced, and say what can be undone. Removing redirects asks first.
