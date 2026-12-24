@@ -596,6 +596,8 @@ Summary only; the full text is in `changelog.txt`.
 
 ### 2.4.0
 - Security hardening for the webhook address, SFTP confirmation, S3-compatible endpoints and encrypted backups.
+- New Home tab, step-by-step guides, a getting-started checklist and a Help tab.
+- Clearer confirmations before a restore or overwrite, and a better layout on phones.
 - New Migration tab for export, import and site-to-site transfer.
 - Scheduled backups show the next and last run in site time and your own time.
 - PHP 8.2 or newer is now required. S3 listing and retries are time limited. Added a security contact.

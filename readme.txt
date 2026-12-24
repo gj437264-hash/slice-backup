@@ -228,6 +228,12 @@ Actions: `slice_backup_before_export`, `slice_backup_after_export`, `slice_backu
 
 = 2.4.0 =
 Security release: storage endpoints, SFTP, the webhook and encrypted backups.
+* New Home tab, shown first: backup status, the next scheduled run, storage used and the three main actions (Migrate / Export, Import / Restore, Back up now).
+* Step-by-step guides for moving to a new host, copying to staging, scheduling backups, restoring and, on multisite, extracting a subsite, with server checks first and what to do next.
+* Confirmations before a restore or an overwrite of another site now name the site, the backup and the parts replaced, and say what can be undone. Removing redirects asks first.
+* Failures and warnings from a job stay on screen with what to do next. The backup form shows the free space on this server.
+* Getting-started checklist that you can dismiss, a Help tab with best practices, and fuller empty states.
+* Phones: tables become cards, controls are easier to tap, and the tab bar wraps instead of scrolling.
 * The webhook address is no longer sent to the Settings page. It is a secret (Slack and Discord keep the key in the address), so the page now only shows that one is saved and which host it is on. Leave the field empty to keep it, type a new address to replace it, or tick "Remove the saved webhook address".
 * SFTP: the first "Test connection" to a new server only fetches and shows its fingerprint; nothing is sent to it. Check the fingerprint with your host, click "Test connection" again to log in, then save. A fingerprint shown for one server is forgotten when you change the host or port.
 * S3-compatible storage with your own endpoint: plain http, an address on this server or a private network, and local-looking names now need you to tick "My storage server is on my own network, or uses plain http". An existing destination that already works that way is ticked for you when you update. Cloud metadata and link-local addresses (169.254.x.x, fe80::), "this host", and addresses with a user name or password in them are never accepted. The bucket name is checked, and the test says so when the endpoint uses plain http.
@@ -300,7 +306,7 @@ Older versions are listed in changelog.txt, included with the plugin.
 == Upgrade Notice ==
 
 = 2.4.0 =
-Requires PHP 8.2 or newer. The webhook address is no longer shown on the Settings page (leave it empty to keep it), a new SFTP server must be confirmed with a first test before a login is tried, and an S3-compatible endpoint on plain http or a private network needs a tick box (set for you if it already works that way).
+Requires PHP 8.2 or newer. The webhook address is now hidden in Settings, a new SFTP server needs a first test before login, and a plain-http or private S3 endpoint needs a tick box. New Home tab.
 
 = 2.3.0 =
 Security release: a restored bundle can no longer replace the plugin's own storage folder, smuggle PHP into media or translation folders, or run sub-queries in its database values. Update before restoring any bundle you did not make yourself.
