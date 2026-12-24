@@ -1191,7 +1191,7 @@
 					'aria-label': sprintf(__('Delete %s from this server', D), row.name),
 					title: __('Delete from this server', D),
 					onClick: function () { deleteBundle(row.name, false); }
-				}, [icon('dashicons-trash')]));
+				}, [icon('dashicons-trash'), el('span', { className: 'slicebk-sm-only', 'aria-hidden': 'true', text: __('Delete from server', D) })]));
 			} else {
 				actions.push(el('button', {
 					type: 'button',
@@ -1206,7 +1206,7 @@
 					'aria-label': sprintf(__('Delete %s from cloud storage', D), row.name),
 					title: __('Delete from cloud storage', D),
 					onClick: function () { deleteBundle(row.name, true); }
-				}, [icon('dashicons-cloud'), icon('dashicons-trash')]));
+				}, [icon('dashicons-cloud'), icon('dashicons-trash'), el('span', { className: 'slicebk-sm-only', 'aria-hidden': 'true', text: __('Delete from cloud', D) })]));
 			}
 
 			body.appendChild(el('tr', {}, [
@@ -2974,6 +2974,36 @@
 		apply('import', remembered('import'), false);
 		return { apply: apply };
 	}());
+
+	/* ------------------------------------------------------------------ */
+	/* Tables on small screens                                             */
+	/* ------------------------------------------------------------------ */
+
+	// Each row becomes a card on narrow screens, so every cell carries its column heading. The roles
+	// keep the table meaning for screen readers when CSS changes the display.
+	function labelTables() {
+		$$('.slicebk-table').forEach(function (table) {
+			var headings = $$('thead th', table).map(function (th) {
+				th.setAttribute('role', 'columnheader');
+				return th.textContent.trim();
+			});
+			table.setAttribute('role', 'table');
+			$$('thead, tbody', table).forEach(function (group) { group.setAttribute('role', 'rowgroup'); });
+			$$('tr', table).forEach(function (row) { row.setAttribute('role', 'row'); });
+			$$('tbody tr', table).forEach(function (row) {
+				$$('td', row).forEach(function (cell, index) {
+					cell.setAttribute('role', 'cell');
+					cell.setAttribute('data-label', headings[index] || '');
+				});
+			});
+		});
+	}
+
+	var app = $('#slicebk-app');
+	if (app && window.MutationObserver) {
+		new window.MutationObserver(labelTables).observe(app, { childList: true, subtree: true });
+	}
+	labelTables();
 
 	/* ------------------------------------------------------------------ */
 	/* Start                                                               */

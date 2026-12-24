@@ -2098,27 +2098,121 @@
 		min-width: 0;
 	}
 
-	/* Visually hidden, but still the button's accessible name. */
-	.slicebk-hide-sm {
-		position: absolute !important;
+	/* Tables become one card per row. admin.js copies each column heading into data-label. */
+	.slicebk .slicebk-table,
+	.slicebk .slicebk-table tbody,
+	.slicebk .slicebk-table tr,
+	.slicebk .slicebk-table td {
+		display: block;
+		width: auto;
+	}
+
+	.slicebk .slicebk-table {
+		border: 0;
+		background: transparent;
+		box-shadow: none;
+	}
+
+	/* Hidden from view only: the headings still name the columns for screen readers. */
+	.slicebk .slicebk-table thead {
+		position: absolute;
 		width: 1px;
 		height: 1px;
-		margin: -1px;
-		padding: 0;
 		overflow: hidden;
 		clip: rect(0, 0, 0, 0);
 		white-space: nowrap;
+	}
+
+	.slicebk .slicebk-table tr {
+		margin-bottom: 12px;
+		padding: 8px 12px;
+		border: 1px solid var(--slicebk-border);
+		border-radius: 8px;
+		background: var(--slicebk-surface);
+	}
+
+	.slicebk .slicebk-table td {
+		padding: 6px 0;
 		border: 0;
+		text-align: start;
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 
-	.slicebk-table th:nth-child(2),
-	.slicebk-table td:nth-child(2) {
-		display: none;
+	.slicebk .slicebk-table td[data-label]:not([data-label=""])::before {
+		content: attr(data-label);
+		display: block;
+		color: var(--slicebk-muted);
+		font-size: 11px;
+		font-weight: 600;
+		text-transform: uppercase;
 	}
 
-	.slicebk-table--report th:nth-child(2),
-	.slicebk-table--report td:nth-child(2) {
-		display: table-cell;
+	.slicebk .slicebk-actions-col {
+		display: flex !important;
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+
+	.slicebk .slicebk-actions-col .button {
+		flex: 1 1 130px;
+		justify-content: center;
+		margin: 0;
+	}
+
+	/* Touch targets: at least 44px high. */
+	.slicebk .button,
+	.slicebk select,
+	.slicebk input[type="text"],
+	.slicebk input[type="url"],
+	.slicebk input[type="email"],
+	.slicebk input[type="number"],
+	.slicebk input[type="password"],
+	.slicebk input[type="search"],
+	.slicebk input[type="time"],
+	.slicebk-tab,
+	.slicebk-segmented button,
+	.slicebk-segmented label,
+	.slicebk-check,
+	.slicebk-settings-nav a,
+	.slicebk-details > summary,
+	.slicebk-health__details > summary,
+	.slicebk-dialog .button {
+		min-height: 44px;
+	}
+
+	.slicebk .button-link {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		min-width: 44px;
+	}
+
+	.slicebk .button {
+		justify-content: center;
+	}
+
+	.slicebk-check,
+	.slicebk-settings-nav a,
+	.slicebk-details > summary,
+	.slicebk-health__details > summary {
+		align-items: center;
+	}
+
+	.slicebk-toast__close {
+		min-width: 44px;
+		min-height: 44px;
+	}
+}
+
+@media (min-width: 783px) {
+	.slicebk .slicebk-sm-only {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
 	}
 }
 
