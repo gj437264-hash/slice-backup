@@ -1422,6 +1422,12 @@
 	}
 }
 
+.slicebk-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
 /* Use cases and guided flows -------------------------------------------- */
 
 .slicebk-home-heading {

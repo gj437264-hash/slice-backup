@@ -330,6 +330,11 @@
 			activateTab(go.getAttribute('data-go-tab'), true);
 			var source = go.getAttribute('data-go-source');
 			if (source) {
+				// Cloud and link sources live under Advanced options, so open those first.
+				var sourceButton = $('[data-source="' + source + '"]');
+				if (sourceButton && sourceButton.classList.contains('slicebk-adv-only')) {
+					Advanced.apply('import', true, false);
+				}
 				setSource(source);
 			}
 			// Optionally jump to one section of that tab, as the Settings section nav does.

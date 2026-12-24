@@ -859,15 +859,56 @@ $slice_backup_problems = array_filter(
         <div class="slicebk-layout__main">
 
         <div class="slicebk-card">
-            <h2 class="slicebk-card__title"><span class="dashicons dashicons-upload" aria-hidden="true"></span><?php esc_html_e('Export this site', 'slice-backup'); ?></h2>
-            <p class="slicebk-muted"><?php esc_html_e('Create a backup file and download it. Then restore it on the new site.', 'slice-backup'); ?></p>
-            <button type="button" class="button button-primary" data-go-tab="export"><?php esc_html_e('Create and download a backup', 'slice-backup'); ?></button>
+            <h2 class="slicebk-card__title"><span class="dashicons dashicons-media-archive" aria-hidden="true"></span><?php esc_html_e('Move with a backup file', 'slice-backup'); ?></h2>
+            <p class="slicebk-muted"><?php esc_html_e('Works everywhere. Create and download a backup on the old site, then upload it on the new one. You review everything before anything changes.', 'slice-backup'); ?></p>
+            <p class="slicebk-buttons">
+                <button type="button" class="button button-primary" data-go-tab="export" data-go-focus="slicebk-export-start"><?php esc_html_e('Export this site', 'slice-backup'); ?></button>
+                <button type="button" class="button" data-go-tab="import" data-go-source="upload"><?php esc_html_e('Import a backup file', 'slice-backup'); ?></button>
+                <button type="button" class="button" data-go-tab="import" data-go-source="link"><?php esc_html_e('Import from a link', 'slice-backup'); ?></button>
+            </p>
         </div>
 
-        <div class="slicebk-card">
-            <h2 class="slicebk-card__title"><span class="dashicons dashicons-download" aria-hidden="true"></span><?php esc_html_e('Import a site', 'slice-backup'); ?></h2>
-            <p class="slicebk-muted"><?php esc_html_e('Upload a backup file made on another site and restore it here. You review everything before anything changes.', 'slice-backup'); ?></p>
-            <button type="button" class="button button-primary" data-go-tab="import" data-go-source="upload"><?php esc_html_e('Upload a backup file', 'slice-backup'); ?></button>
+        <h2 class="slicebk-home-heading"><?php esc_html_e('Or move directly between two sites', 'slice-backup'); ?></h2>
+        <p class="slicebk-muted"><?php esc_html_e('Both sites need this plugin. Create a transfer key on one, then paste it on the other: to send this site, the key comes from the other site; to let the other site send or fetch, create the key here.', 'slice-backup'); ?></p>
+
+        <div class="slicebk-card slicebk-settings" id="slicebk-set-peer">
+            <h2 class="slicebk-card__title"><span class="dashicons dashicons-admin-network" aria-hidden="true"></span><?php esc_html_e('This site\'s transfer key', 'slice-backup'); ?></h2>
+            <p class="slicebk-muted"><?php esc_html_e('Needed only when the other site connects to this one, to send its backup here or to fetch one from here.', 'slice-backup'); ?></p>
+
+            <p id="slicebk-peer-status">
+                <?php if (!empty($slice_backup_s['peer']['has_key'])) : ?>
+                    <span class="slicebk-badge slicebk-badge--warn"><?php esc_html_e('Active', 'slice-backup'); ?></span>
+                    <?php
+                    echo esc_html(sprintf(
+                        /* translators: %s: date and time. */
+                        __('A transfer key is active until %s.', 'slice-backup'),
+                        wp_date($slice_backup_datetime, (int) $slice_backup_s['peer']['expires'])
+                    ));
+                    ?>
+                <?php else : ?>
+                    <span class="slicebk-badge slicebk-badge--info"><?php esc_html_e('Off', 'slice-backup'); ?></span>
+                    <?php esc_html_e('No transfer key. Other sites cannot connect.', 'slice-backup'); ?>
+                <?php endif; ?>
+            </p>
+
+            <div class="slicebk-callout slicebk-callout--warning"><span class="dashicons dashicons-warning" aria-hidden="true"></span><p><?php esc_html_e('Anyone with the key can overwrite this site or copy it. Share it only with yourself, and revoke it when the transfer is done.', 'slice-backup'); ?></p></div>
+
+            <div class="slicebk-inline">
+                <label class="screen-reader-text" for="slicebk-peer-hours"><?php esc_html_e('Key valid for', 'slice-backup'); ?></label>
+                <select id="slicebk-peer-hours">
+                    <option value="1" selected><?php esc_html_e('Valid for 1 hour', 'slice-backup'); ?></option>
+                    <option value="24"><?php esc_html_e('Valid for 24 hours', 'slice-backup'); ?></option>
+                    <option value="72"><?php esc_html_e('Valid for 3 days', 'slice-backup'); ?></option>
+                    <option value="168"><?php esc_html_e('Valid for 7 days', 'slice-backup'); ?></option>
+                </select>
+                <button type="button" class="button button-primary" id="slicebk-peer-generate"><?php esc_html_e('Create transfer key', 'slice-backup'); ?></button>
+                <button type="button" class="button slicebk-button-ghost-danger" id="slicebk-peer-revoke" <?php disabled(empty($slice_backup_s['peer']['has_key'])); ?>><?php esc_html_e('Revoke key', 'slice-backup'); ?></button>
+            </div>
+            <div class="slicebk-field slicebk-peer-key" id="slicebk-peer-key-row" hidden>
+                <span class="slicebk-field__label"><?php esc_html_e('Transfer key (shown once — copy it now)', 'slice-backup'); ?></span>
+                <textarea id="slicebk-peer-key" rows="3" class="slicebk-key-input" readonly></textarea>
+                <p><button type="button" class="button" id="slicebk-peer-copy"><span class="dashicons dashicons-clipboard" aria-hidden="true"></span> <?php esc_html_e('Copy key', 'slice-backup'); ?></button></p>
+            </div>
         </div>
 
         <div class="slicebk-card" id="slicebk-migrate-send">
@@ -921,45 +962,6 @@ $slice_backup_problems = array_filter(
                         <p class="slicebk-muted slicebk-small"><?php esc_html_e('The backup is created on the other site and downloaded here. You then choose what to restore on the Restore tab.', 'slice-backup'); ?></p>
         </div>
 
-        <div class="slicebk-card slicebk-settings" id="slicebk-set-peer">
-            <h2 class="slicebk-card__title"><span class="dashicons dashicons-randomize" aria-hidden="true"></span><?php esc_html_e('Site-to-site transfer', 'slice-backup'); ?></h2>
-            <p class="slicebk-muted"><?php esc_html_e('Lets another site that runs this plugin send its backup here (push), or fetch a backup from here (pull), without downloading files to your computer.', 'slice-backup'); ?></p>
-
-            <p id="slicebk-peer-status">
-                <?php if (!empty($slice_backup_s['peer']['has_key'])) : ?>
-                    <span class="slicebk-badge slicebk-badge--warn"><?php esc_html_e('Active', 'slice-backup'); ?></span>
-                    <?php
-                    echo esc_html(sprintf(
-                        /* translators: %s: date and time. */
-                        __('A transfer key is active until %s.', 'slice-backup'),
-                        wp_date($slice_backup_datetime, (int) $slice_backup_s['peer']['expires'])
-                    ));
-                    ?>
-                <?php else : ?>
-                    <span class="slicebk-badge slicebk-badge--info"><?php esc_html_e('Off', 'slice-backup'); ?></span>
-                    <?php esc_html_e('No transfer key. Other sites cannot connect.', 'slice-backup'); ?>
-                <?php endif; ?>
-            </p>
-
-            <div class="slicebk-callout slicebk-callout--warning"><span class="dashicons dashicons-warning" aria-hidden="true"></span><p><?php esc_html_e('Anyone with the key can overwrite this site or copy it. Share it only with yourself, and revoke it when the transfer is done.', 'slice-backup'); ?></p></div>
-
-            <div class="slicebk-inline">
-                <label class="screen-reader-text" for="slicebk-peer-hours"><?php esc_html_e('Key valid for', 'slice-backup'); ?></label>
-                <select id="slicebk-peer-hours">
-                    <option value="1" selected><?php esc_html_e('Valid for 1 hour', 'slice-backup'); ?></option>
-                    <option value="24"><?php esc_html_e('Valid for 24 hours', 'slice-backup'); ?></option>
-                    <option value="72"><?php esc_html_e('Valid for 3 days', 'slice-backup'); ?></option>
-                    <option value="168"><?php esc_html_e('Valid for 7 days', 'slice-backup'); ?></option>
-                </select>
-                <button type="button" class="button button-primary" id="slicebk-peer-generate"><?php esc_html_e('Create transfer key', 'slice-backup'); ?></button>
-                <button type="button" class="button slicebk-button-ghost-danger" id="slicebk-peer-revoke" <?php disabled(empty($slice_backup_s['peer']['has_key'])); ?>><?php esc_html_e('Revoke key', 'slice-backup'); ?></button>
-            </div>
-            <div class="slicebk-field slicebk-peer-key" id="slicebk-peer-key-row" hidden>
-                <span class="slicebk-field__label"><?php esc_html_e('Transfer key (shown once — copy it now)', 'slice-backup'); ?></span>
-                <textarea id="slicebk-peer-key" rows="3" class="slicebk-key-input" readonly></textarea>
-                <p><button type="button" class="button" id="slicebk-peer-copy"><span class="dashicons dashicons-clipboard" aria-hidden="true"></span> <?php esc_html_e('Copy key', 'slice-backup'); ?></button></p>
-            </div>
-        </div>
         </div>
         </div>
     </section>
