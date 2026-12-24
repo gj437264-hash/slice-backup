@@ -338,6 +338,9 @@ final class SystemCheck {
                     new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
                     static function (\SplFileInfo $current) use ($exclude): bool {
                         $path = wp_normalize_path($current->getPathname());
+                        if ($current->isDir() && RestoreRollback::isHelperDir($current->getFilename())) {
+                            return false; // Left out of backups, so left out of the size estimate.
+                        }
                         foreach ($exclude as $ex) {
                             if ($path === $ex || strpos($path, $ex . '/') === 0) {
                                 return false;

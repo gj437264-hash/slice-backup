@@ -2255,6 +2255,10 @@ class MigratorEngine {
                 if (!empty($item['top']) && $key === 'uploads' && strcasecmp($name, Storage::DIR_NAME) === 0) {
                     continue;
                 }
+                // Bundles made before 2.4.0 can carry an earlier restore's safety copy or staging folder.
+                if (!empty($item['top']) && is_dir($item['src'] . '/' . $name) && RestoreRollback::isHelperDir($name)) {
+                    continue;
+                }
                 // The staging folder's own deny rules and index files are not part of the
                 // restored site and must not be overwritten by the bundle's copies of them.
                 if (!empty($item['top']) && in_array($key, array('plugins', 'themes'), true)

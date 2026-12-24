@@ -247,7 +247,7 @@ class StreamingArchiver {
                     }
                 }
                 if (is_dir($path)) {
-                    if (!is_link($path)) {
+                    if (!is_link($path) && !RestoreRollback::isHelperDir($entry)) {
                         $state['queue'][] = array($path, $prefix . '/' . $entry, $component);
                     }
                 } elseif (is_file($path) && !is_link($path) && is_readable($path)) { // A symlinked file could point anywhere the web server can read (wp-config.php, say).

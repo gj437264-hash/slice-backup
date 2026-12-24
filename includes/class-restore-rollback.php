@@ -231,6 +231,18 @@ final class RestoreRollback {
     }
 
     /**
+     * Whether a folder name is one of this plugin's own working folders (safety copy, staging or
+     * undo scratch). They sit next to the plugins and themes but are not part of the site, so a
+     * backup never includes them and a restore never takes them from a bundle.
+     */
+    public static function isHelperDir(string $name): bool {
+        return stripos($name, self::OLD_DIR_PREFIX) === 0
+            || stripos($name, self::STAGING_DIR) === 0
+            || strcasecmp($name, '.slice-backup-old') === 0 // Older versions used one fixed name.
+            || strcasecmp($name, self::TRASH_DIR) === 0;
+    }
+
+    /**
      * Deletes every staging folder left in $root, whatever its random suffix.
      */
     public static function purgeStagingDirs(string $root): void {

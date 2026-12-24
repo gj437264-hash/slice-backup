@@ -596,6 +596,7 @@ Summary only; the full text is in `changelog.txt`.
 
 ### 2.4.0
 - Security hardening for the webhook address, SFTP confirmation, S3-compatible endpoints and encrypted backups.
+- Fixed: backups no longer include the safety copy kept from an earlier restore.
 - A more detailed restore report; advanced options start closed.
 - New Home tab, step-by-step guides, a getting-started checklist and a Help tab.
 - Clearer confirmations before a restore or overwrite, and a better layout on phones.

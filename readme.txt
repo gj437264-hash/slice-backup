@@ -228,6 +228,7 @@ Actions: `slice_backup_before_export`, `slice_backup_after_export`, `slice_backu
 
 = 2.4.0 =
 Security release: storage endpoints, SFTP, the webhook and encrypted backups.
+* Fixed: a backup made after a restore no longer includes the safety copy of the replaced plugins and themes, which could double or triple its size. Restoring an older backup that contains such copies now leaves them out.
 * The restore report now shows each part's result, the address change, what to check next and the step-by-step log, and the downloaded report starts with a plain-language summary. A finished restore is no longer logged as "running".
 * Advanced options on Back up and Restore start closed every time.
 * Plugin Check findings cleared.

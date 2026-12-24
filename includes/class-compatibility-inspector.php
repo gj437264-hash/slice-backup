@@ -472,7 +472,7 @@ class CompatibilityInspector {
     private function subdirectories(string $dir): array {
         $result = array();
         foreach ((array) scandir($dir) as $entry) {
-            if (is_string($entry) && $entry !== '.' && $entry !== '..' && is_dir($dir . '/' . $entry)) {
+            if (is_string($entry) && $entry !== '.' && $entry !== '..' && !RestoreRollback::isHelperDir($entry) && is_dir($dir . '/' . $entry)) {
                 $result[] = $entry;
             }
         }
