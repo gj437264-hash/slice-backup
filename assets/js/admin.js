@@ -324,6 +324,10 @@
 		if (go) {
 			event.preventDefault();
 			activateTab(go.getAttribute('data-go-tab'), true);
+			var source = go.getAttribute('data-go-source');
+			if (source) {
+				setSource(source);
+			}
 			// Optionally jump to one section of that tab, as the Settings section nav does.
 			var section = go.getAttribute('data-go-section');
 			var target = section ? document.getElementById(section) : null;
@@ -527,7 +531,7 @@
 	}
 
 	function setStartButtons() {
-		['#slicebk-export-start', '#slicebk-cloud-fetch', '#slicebk-schedule-now'].forEach(function (sel) {
+		['#slicebk-export-start', '#slicebk-cloud-fetch', '#slicebk-schedule-now', '#slicebk-push-start'].forEach(function (sel) {
 			var b = $(sel);
 			if (b) {
 				b.classList.toggle('is-busy', state.busy);
@@ -613,15 +617,11 @@
 		if (upload && upload.checked) {
 			list.appendChild(el('li', {}, [icon('dashicons-cloud-upload'), el('span', { text: __('Copy in cloud storage', D) }), el('span')]));
 		}
-		var push = $('#slicebk-export-push');
-		if (push && push.checked) {
-			list.appendChild(el('li', {}, [icon('dashicons-randomize'), el('span', { text: exportForm.push_restore.checked ? __('Send to the other site and restore it there', D) : __('Send to the other site', D) }), el('span')]));
-		}
 		$('#slicebk-export-passphrase-row').hidden = !(encrypt && encrypt.checked);
 		$('#slicebk-export-delete-row').hidden = !(upload && upload.checked);
-		$('#slicebk-export-push-row').hidden = !(push && push.checked);
 
 		updateExportBasicNote();
+		updatePushSummary();
 
 		$('#slicebk-contents-count').textContent = sprintf(__('%1$d of %2$d selected', D), chosen.length, componentKeys.length);
 		$('#slicebk-export-estimate').textContent = !chosen.length ? '—' : (known ? (partial ? '≥ ' : '') + formatBytes(total) : __('Calculating…', D));
@@ -660,15 +660,42 @@
 				parts.push(__('the server copy is deleted after the upload', D));
 			}
 		}
-		var push = $('#slicebk-export-push');
-		if (push && push.checked) {
-			parts.push(__('sent to another site', D));
-		}
 		if (!exportForm.exclude_spam.checked || exportForm.exclude_revisions.checked || !exportForm.exclude_transients.checked) {
 			parts.push(__('the "make the backup smaller" choices were changed', D));
 		}
 		note.hidden = open || !parts.length;
 		note.textContent = parts.length ? sprintf(__('Also applied from your Advanced options: %s.', D), parts.join('; ')) : '';
+	}
+
+	/* The Migration tab sends with the Back up tab's choices, so it lists them next to the button. */
+	function updatePushSummary() {
+		var out = $('#slicebk-push-summary');
+		if (!out) {
+			return;
+		}
+		var type = exportForm.querySelector('input[name="export_type"]:checked');
+		var title = type ? type.closest('label').querySelector('strong').textContent : '';
+		var parts = [sprintf(__('Backup type: %s', D), title)];
+		var encrypt = $('#slicebk-export-encrypt');
+		var upload = $('#slicebk-export-upload');
+		var mode = exportForm.querySelector('input[name="multisite_mode"]:checked');
+		if (mode && mode.value === 'subsite') {
+			var site = $('#slicebk-subsite');
+			parts.push(site && site.selectedIndex >= 0 ? site.options[site.selectedIndex].textContent : __('One site', D));
+		}
+		if (encrypt && encrypt.checked) {
+			parts.push(__('encrypted', D));
+		}
+		if (upload && upload.checked) {
+			parts.push(__('a copy is sent to cloud storage', D));
+			if (exportForm.delete_local && exportForm.delete_local.checked) {
+				parts.push(__('the server copy is deleted after the upload', D));
+			}
+		}
+		if (!exportForm.exclude_spam.checked || exportForm.exclude_revisions.checked || !exportForm.exclude_transients.checked) {
+			parts.push(__('the "make the backup smaller" choices were changed', D));
+		}
+		out.textContent = sprintf(__('Will send: %s.', D), parts.join('; '));
 	}
 
 	function loadEstimate() {
@@ -751,6 +778,11 @@
 
 		exportForm.addEventListener('submit', function (event) {
 			event.preventDefault();
+			submitExport(null);
+		});
+
+		// push is null for a backup, or the other site's key and restore choice.
+		function submitExport(push) {
 			var chosen = selectedComponents();
 			if (!chosen.length || state.busy) {
 				return;
@@ -774,9 +806,9 @@
 				passphrase: f.encrypt ? (f.passphrase || '') : '',
 				upload: !!f.upload,
 				delete_local: !!f.upload && !!f.delete_local,
-				push: !!f.push,
-				push_key: f.push ? (f.push_key || '').trim() : '',
-				push_restore: !!f.push && !!f.push_restore
+				push: !!push,
+				push_key: push ? push.key : '',
+				push_restore: !!push && push.restore
 			};
 			if (data.push && !data.push_key) {
 				toast(__('Paste the transfer key of the other site.', D), 'error');
@@ -797,7 +829,7 @@
 				return;
 			}
 			startExportJob(data);
-		});
+		}
 
 		function startExportJob(data) {
 			var f = formData(exportForm);
@@ -820,7 +852,23 @@
 		var pushCheck = $('#slicebk-push-check');
 		if (pushCheck) {
 			pushCheck.addEventListener('click', function () {
-				checkPeerKey(exportForm.push_key.value, $('#slicebk-push-check-result'), pushCheck);
+				checkPeerKey($('#slicebk-push-key').value, $('#slicebk-push-check-result'), pushCheck);
+			});
+		}
+
+		var pushStart = $('#slicebk-push-start');
+		if (pushStart) {
+			pushStart.addEventListener('click', function () {
+				var key = $('#slicebk-push-key').value.trim();
+				if (!key) {
+					toast(__('Paste the transfer key of the other site.', D), 'error');
+					return;
+				}
+				if (!selectedComponents().length) {
+					toast(__('Select at least one item.', D), 'error');
+					return;
+				}
+				submitExport({ key: key, restore: $('#slicebk-push-restore').checked });
 			});
 		}
 
@@ -1071,7 +1119,7 @@
 			button.classList.toggle('is-active', active);
 			button.setAttribute('aria-pressed', active ? 'true' : 'false');
 		});
-		['upload', 'saved', 'cloud', 'link', 'peer'].forEach(function (s) {
+		['upload', 'saved', 'cloud', 'link'].forEach(function (s) {
 			var node = $('#slicebk-source-' + s);
 			if (node) {
 				node.hidden = s !== source;
@@ -1870,7 +1918,7 @@
 						clearRow.hidden = !res.settings.schedule.webhook_set;
 						$$('input', clearRow).forEach(function (box) { box.checked = false; });
 					}
-					$('#slicebk-next-run').textContent = res.nextRun ? new Date(res.nextRun * 1000).toLocaleString() : __('Not scheduled', D);
+					showNextRun(res.nextRun, res.nextRunSite);
 					$('#slicebk-schedule-now').disabled = !res.settings.schedule.enabled;
 				}
 				if (section === 'encryption' || section === 'cloud') {
@@ -2119,6 +2167,30 @@
 			});
 		});
 	}
+
+	/* Scheduled backup times: the site's time comes from the server, the viewer's from this browser. */
+	function fillLocalTimes() {
+		$$('[data-local-ts]').forEach(function (node) {
+			var when = new Date(Number(node.getAttribute('data-local-ts')) * 1000);
+			node.textContent = sprintf(__('Your time: %s', D), when.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }));
+		});
+	}
+
+	function showNextRun(timestamp, siteText) {
+		var out = $('#slicebk-next-run');
+		out.textContent = '';
+		if (!timestamp) {
+			out.textContent = __('Not scheduled', D);
+			return;
+		}
+		out.appendChild(el('span', { className: 'slicebk-block', text: sprintf(__('Site time: %s', D), siteText) }));
+		var local = el('span', { className: 'slicebk-block' });
+		local.setAttribute('data-local-ts', String(timestamp));
+		out.appendChild(local);
+		fillLocalTimes();
+	}
+
+	fillLocalTimes();
 
 	/* Schedule */
 	var freq = $('#slicebk-sched-frequency');

@@ -53,7 +53,7 @@ final class LinkImporter {
         // download; every request below is sent with wp_safe_remote_get, which applies the
         // same rule again to whatever the link redirects to.
         if (!wp_http_validate_url($url)) {
-            throw new \RuntimeException(esc_html__('That link cannot be used: it is not a public address. Paste a public "share" link, or use Restore > From another site to move a bundle between two servers you control.', 'slice-backup'));
+            throw new \RuntimeException(esc_html__('That link cannot be used: it is not a public address. Paste a public "share" link, or use the Migration tab to move a bundle between two servers you control.', 'slice-backup'));
         }
 
         $provider = self::detectProvider($url);

@@ -471,6 +471,7 @@ final class AjaxController {
                 array(
                     'settings'   => Plugin::publicSettings(),
                     'nextRun'    => Scheduler::nextRun(),
+                    'nextRunSite' => Scheduler::nextRun() ? Plugin::siteTime((int) Scheduler::nextRun()) : '',
                     'cloudReady' => Cloud::isConfigured(),
                     'message'    => __('Settings saved.', 'slice-backup'),
                 )

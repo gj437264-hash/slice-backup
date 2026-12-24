@@ -17,7 +17,7 @@ return array(
         'title'      => __('Overview', 'slice-backup'),
         'paragraphs' => array(
             __('Slice Backup saves this site\'s database and files as one backup file, puts a backup back onto a site, and moves sites between servers.', 'slice-backup'),
-            __('Back up creates a backup. Saved backups lists the backups on this server and in your cloud storage. Restore puts a backup back onto this site. Settings holds cloud storage, site-to-site transfer, scheduled backups, encryption and general options. System checks whether this server is ready.', 'slice-backup'),
+            __('Back up creates a backup. Saved backups lists the backups on this server and in your cloud storage. Restore puts a backup back onto this site. Migration moves a site, with a file or directly between two sites. Settings holds cloud storage, scheduled backups, encryption and general options. System checks whether this server is ready.', 'slice-backup'),
             __('Backups and restores run on the server in small steps that continue automatically, so you can leave the page while they run.', 'slice-backup'),
         ),
     ),
@@ -33,7 +33,7 @@ return array(
     'restoring'    => array(
         'title'      => __('Restoring and undo', 'slice-backup'),
         'paragraphs' => array(
-            __('Choose a backup: upload a file, use one saved on this server, download one from cloud storage or a share link, or copy another site with a transfer key. Then check the addresses, choose the parts to restore and confirm.', 'slice-backup'),
+            __('Choose a backup: upload a file, use one saved on this server, download one from cloud storage or a share link, or fetch another site on the Migration tab. Then check the addresses, choose the parts to restore and confirm.', 'slice-backup'),
             __('The database, plugins and themes are prepared next to the live ones and switched over in one step at the end. The versions they replace are kept as a safety copy for 7 days: "Undo this restore" puts them back, and "Delete safety copy" removes it sooner.', 'slice-backup'),
             __('Media, must-use plugins, translations, WordPress core and server config files are copied straight into place and are not covered by undo. WordPress core and server config files are restored only if you tick them, and wp-config.php is never restored.', 'slice-backup'),
             __('Restoring the database replaces this site\'s users, so you will be logged out. Log in with an account from the backup.', 'slice-backup'),
@@ -44,8 +44,8 @@ return array(
         'title'      => __('Moving a site', 'slice-backup'),
         'paragraphs' => array(
             __('With a file: back up this site and download the backup. On the new server, install WordPress and Slice Backup, then upload the file under Restore.', 'slice-backup'),
-            __('Sending from this site: on the new site, create a transfer key under Settings > Site-to-site transfer. On this site, tick "Send directly to another site" under Back up and paste the key. You can choose to restore it there automatically.', 'slice-backup'),
-            __('Fetching from the new site: on this site, create a transfer key. On the new site, choose Restore > From another site and paste it.', 'slice-backup'),
+            __('Sending from this site: on the new site, create a transfer key on the Migration tab. On this site, paste it under Migration > Send this site to another site. You can choose to restore it there automatically.', 'slice-backup'),
+            __('Fetching from the new site: on this site, create a transfer key. On the new site, paste it under Migration > Fetch another site to this one.', 'slice-backup'),
             __('Links in the database are changed from the old address to the new one during the restore. Anyone who has a transfer key can overwrite or copy the site that created it, so choose a short validity and revoke the key when you are done.', 'slice-backup'),
         ),
     ),

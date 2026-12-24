@@ -61,6 +61,7 @@ $slice_backup_tabs = array(
     'export'   => array(__('Back up', 'slice-backup'), 'dashicons-upload'),
     'backups'  => array(__('Saved backups', 'slice-backup'), 'dashicons-portfolio'),
     'import'   => array(__('Restore', 'slice-backup'), 'dashicons-download'),
+    'migrate'  => array(__('Migration', 'slice-backup'), 'dashicons-migrate'),
     'settings' => array(__('Settings', 'slice-backup'), 'dashicons-admin-generic'),
     'system'   => array(__('System', 'slice-backup'), 'dashicons-heart'),
 );
@@ -119,8 +120,8 @@ $slice_backup_problems = array_filter(
             <li class="slicebk-start__item">
                 <span class="slicebk-start__icon dashicons dashicons-randomize" aria-hidden="true"></span>
                 <h2 class="slicebk-start__title"><?php esc_html_e('Move a site', 'slice-backup'); ?></h2>
-                <p><?php esc_html_e('Download a backup here and restore it on the new site (install WordPress and Slice Backup there first). Or skip the download: send the backup straight to the other site from Back up, or fetch it from the new site under Restore > From another site. Direct transfers need a transfer key, created under Settings > Site-to-site transfer on the site that is being connected to.', 'slice-backup'); ?></p>
-                <button type="button" class="button" data-go-tab="settings" data-go-section="slicebk-set-peer"><?php esc_html_e('Site-to-site transfer settings', 'slice-backup'); ?></button>
+                <p><?php esc_html_e('Download a backup here and restore it on the new site (install WordPress and Slice Backup there first). Or skip the download and send or fetch it directly between the two sites. Direct transfers need a transfer key, created on the Migration tab of the site that is being connected to.', 'slice-backup'); ?></p>
+                <button type="button" class="button" data-go-tab="migrate"><?php esc_html_e('Move a site', 'slice-backup'); ?></button>
             </li>
         </ul>
         <p class="slicebk-muted slicebk-small"><?php esc_html_e('More detail, including troubleshooting, is under the Help button at the top right of this screen.', 'slice-backup'); ?></p>
@@ -214,7 +215,7 @@ $slice_backup_problems = array_filter(
                             <span class="dashicons dashicons-arrow-right-alt2" aria-hidden="true"></span>
                             <?php esc_html_e('Advanced options', 'slice-backup'); ?>
                         </button>
-                        <p class="slicebk-muted slicebk-small slicebk-adv__hint"><?php esc_html_e('Encryption, cloud storage, sending to another site, choosing exactly what is included, and more backup types.', 'slice-backup'); ?></p>
+                        <p class="slicebk-muted slicebk-small slicebk-adv__hint"><?php esc_html_e('Encryption, cloud storage, choosing exactly what is included, and more backup types.', 'slice-backup'); ?></p>
                         <div class="slicebk-adv__body" id="slicebk-adv-export" hidden>
 
                     <h3 class="slicebk-subtitle"><?php esc_html_e('More backup types', 'slice-backup'); ?></h3>
@@ -313,30 +314,6 @@ $slice_backup_problems = array_filter(
                             <span><strong><?php esc_html_e('Delete the server copy after a successful upload', 'slice-backup'); ?></strong><small><?php esc_html_e('Only the copy in your cloud storage will remain.', 'slice-backup'); ?></small></span>
                         </label>
 
-                        <label class="slicebk-check slicebk-check--boxed">
-                            <input type="checkbox" name="push" value="1" id="slicebk-export-push">
-                            <span>
-                                <strong><span class="dashicons dashicons-randomize" aria-hidden="true"></span> <?php esc_html_e('Send directly to another site', 'slice-backup'); ?></strong>
-                                <small><?php esc_html_e('Moves the site without downloading anything. On the other site, install this plugin and create a transfer key under Settings > Site-to-site transfer.', 'slice-backup'); ?></small>
-                            </span>
-                        </label>
-                        <div class="slicebk-indent slicebk-stack" id="slicebk-export-push-row" hidden>
-                            <label class="slicebk-field">
-                                <span class="slicebk-field__label"><?php esc_html_e('Transfer key of the other site', 'slice-backup'); ?></span>
-                                <textarea name="push_key" rows="3" class="slicebk-key-input" spellcheck="false" autocomplete="off" placeholder="slicebk1.…"></textarea>
-                            </label>
-                            <div class="slicebk-inline">
-                                <button type="button" class="button" id="slicebk-push-check"><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span> <?php esc_html_e('Check key', 'slice-backup'); ?></button>
-                                <span class="slicebk-test-result" id="slicebk-push-check-result" role="status"></span>
-                            </div>
-                            <label class="slicebk-check">
-                                <input type="checkbox" name="push_restore" value="1" checked>
-                                <span>
-                                    <strong><?php esc_html_e('Restore it on the other site when it arrives', 'slice-backup'); ?></strong>
-                                    <small><?php esc_html_e('Overwrites the other site with this one and updates its addresses. Server config files and WordPress core are never applied automatically.', 'slice-backup'); ?></small>
-                                </span>
-                            </label>
-                        </div>
                     </div>
                     </div><!-- .slicebk-adv__section -->
                         </div><!-- #slicebk-adv-export -->
@@ -400,7 +377,6 @@ $slice_backup_problems = array_filter(
                         <button type="button" data-source="saved" aria-pressed="false"><?php esc_html_e('Use a saved backup', 'slice-backup'); ?></button>
                         <button type="button" class="slicebk-adv-only" data-source="cloud" aria-pressed="false" hidden><?php esc_html_e('From cloud storage', 'slice-backup'); ?></button>
                         <button type="button" class="slicebk-adv-only" data-source="link" aria-pressed="false" hidden><?php esc_html_e('From a link', 'slice-backup'); ?></button>
-                        <button type="button" class="slicebk-adv-only" data-source="peer" aria-pressed="false" hidden><?php esc_html_e('From another site', 'slice-backup'); ?></button>
                     </div>
 
                     <div class="slicebk-adv slicebk-adv--inline">
@@ -408,7 +384,7 @@ $slice_backup_problems = array_filter(
                             <span class="dashicons dashicons-arrow-right-alt2" aria-hidden="true"></span>
                             <?php esc_html_e('Advanced options', 'slice-backup'); ?>
                         </button>
-                        <p class="slicebk-muted slicebk-small slicebk-adv__hint"><?php esc_html_e('Restore from cloud storage, a link or another site, change the site addresses, or choose exactly which parts to restore.', 'slice-backup'); ?></p>
+                        <p class="slicebk-muted slicebk-small slicebk-adv__hint"><?php esc_html_e('Restore from cloud storage or a link, change the site addresses, or choose exactly which parts to restore.', 'slice-backup'); ?></p>
                     </div>
 
                     <div id="slicebk-source-link" hidden>
@@ -422,29 +398,6 @@ $slice_backup_problems = array_filter(
                             <span class="slicebk-test-result" id="slicebk-link-result" role="status"></span>
                         </div>
                         <p class="slicebk-muted slicebk-small"><?php esc_html_e('The file is downloaded straight to this server. You then choose what to restore below.', 'slice-backup'); ?></p>
-                    </div>
-
-                    <div id="slicebk-source-peer" hidden>
-                        <p class="slicebk-muted"><?php esc_html_e('Copies another WordPress site to this one. On the other site, install this plugin, create a transfer key under Settings > Site-to-site transfer, and paste it here.', 'slice-backup'); ?></p>
-                        <label class="slicebk-field">
-                            <span class="slicebk-field__label"><?php esc_html_e('Transfer key of the other site', 'slice-backup'); ?></span>
-                            <textarea id="slicebk-pull-key" rows="3" class="slicebk-key-input" spellcheck="false" autocomplete="off" placeholder="slicebk1.…"></textarea>
-                        </label>
-                        <label class="slicebk-field">
-                            <span class="slicebk-field__label"><?php esc_html_e('What to copy', 'slice-backup'); ?></span>
-                            <select id="slicebk-pull-preset">
-                                <?php foreach ($slice_backup_presets as $slice_backup_key => $slice_backup_preset) : ?>
-                                    <?php if (!in_array($slice_backup_key, array('custom', 'turnkey_full'), true)) : ?>
-                                        <option value="<?php echo esc_attr($slice_backup_key); ?>"><?php echo esc_html($slice_backup_preset['title']); ?></option>
-                                    <?php endif; ?>
-                                <?php endforeach; ?>
-                            </select>
-                        </label>
-                        <div class="slicebk-inline">
-                            <button type="button" class="button button-primary" id="slicebk-pull-start"><span class="dashicons dashicons-download" aria-hidden="true"></span> <?php esc_html_e('Fetch from the other site', 'slice-backup'); ?></button>
-                            <span class="slicebk-test-result" id="slicebk-pull-result" role="status"></span>
-                        </div>
-                        <p class="slicebk-muted slicebk-small"><?php esc_html_e('The backup is created on the other site and downloaded here. You then choose what to restore below.', 'slice-backup'); ?></p>
                     </div>
 
                     <div id="slicebk-source-upload">
@@ -776,6 +729,122 @@ $slice_backup_problems = array_filter(
         </div>
     </section>
 
+    <!-- MIGRATION -->
+    <section class="slicebk-panel" id="slicebk-panel-migrate" role="tabpanel" aria-labelledby="slicebk-tab-migrate" hidden>
+        <?php
+        $slice_backup_s        = $view['settings'];
+        $slice_backup_datetime = (string) get_option('date_format') . ' ' . (string) get_option('time_format');
+        ?>
+        <p class="slicebk-panel__intro"><?php esc_html_e('Move a site: with a backup file, or directly from one site to another.', 'slice-backup'); ?></p>
+        <div class="slicebk-layout slicebk-layout--narrow">
+        <div class="slicebk-layout__main">
+
+        <div class="slicebk-card">
+            <h2 class="slicebk-card__title"><span class="dashicons dashicons-upload" aria-hidden="true"></span><?php esc_html_e('Export this site', 'slice-backup'); ?></h2>
+            <p class="slicebk-muted"><?php esc_html_e('Create a backup file and download it. Then restore it on the new site.', 'slice-backup'); ?></p>
+            <button type="button" class="button button-primary" data-go-tab="export"><?php esc_html_e('Create and download a backup', 'slice-backup'); ?></button>
+        </div>
+
+        <div class="slicebk-card">
+            <h2 class="slicebk-card__title"><span class="dashicons dashicons-download" aria-hidden="true"></span><?php esc_html_e('Import a site', 'slice-backup'); ?></h2>
+            <p class="slicebk-muted"><?php esc_html_e('Upload a backup file made on another site and restore it here. You review everything before anything changes.', 'slice-backup'); ?></p>
+            <button type="button" class="button button-primary" data-go-tab="import" data-go-source="upload"><?php esc_html_e('Upload a backup file', 'slice-backup'); ?></button>
+        </div>
+
+        <div class="slicebk-card" id="slicebk-migrate-send">
+            <h2 class="slicebk-card__title"><span class="dashicons dashicons-randomize" aria-hidden="true"></span><?php esc_html_e('Send this site to another site', 'slice-backup'); ?></h2>
+            <p class="slicebk-muted"><?php esc_html_e('Moves the site without downloading anything. On the other site, install this plugin and create a transfer key on its Migration tab.', 'slice-backup'); ?></p>
+            <div class="slicebk-stack">
+                <label class="slicebk-field">
+                    <span class="slicebk-field__label"><?php esc_html_e('Transfer key of the other site', 'slice-backup'); ?></span>
+                    <textarea id="slicebk-push-key" rows="3" class="slicebk-key-input" spellcheck="false" autocomplete="off" placeholder="slicebk1.…"></textarea>
+                </label>
+                <div class="slicebk-inline">
+                    <button type="button" class="button" id="slicebk-push-check"><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span> <?php esc_html_e('Check key', 'slice-backup'); ?></button>
+                    <span class="slicebk-test-result" id="slicebk-push-check-result" role="status"></span>
+                </div>
+                <label class="slicebk-check">
+                    <input type="checkbox" id="slicebk-push-restore" checked>
+                    <span>
+                        <strong><?php esc_html_e('Restore it on the other site when it arrives', 'slice-backup'); ?></strong>
+                        <small><?php esc_html_e('Overwrites the other site with this one and updates its addresses. Server config files and WordPress core are never applied automatically.', 'slice-backup'); ?></small>
+                    </span>
+                </label>
+                <p class="slicebk-callout slicebk-callout--info slicebk-small" id="slicebk-push-summary" aria-live="polite"></p>
+                <div class="slicebk-inline">
+                    <button type="button" class="button button-primary" id="slicebk-push-start"><span class="dashicons dashicons-randomize" aria-hidden="true"></span> <?php esc_html_e('Send to the other site', 'slice-backup'); ?></button>
+                    <button type="button" class="button-link" data-go-tab="export"><?php esc_html_e('Change what is sent on the Back up tab', 'slice-backup'); ?></button>
+                </div>
+            </div>
+        </div>
+
+        <div class="slicebk-card">
+            <h2 class="slicebk-card__title"><span class="dashicons dashicons-download" aria-hidden="true"></span><?php esc_html_e('Fetch another site to this one', 'slice-backup'); ?></h2>
+                        <p class="slicebk-muted"><?php esc_html_e('Copies another WordPress site to this one. On the other site, install this plugin, create a transfer key on its Migration tab, and paste it here.', 'slice-backup'); ?></p>
+                        <label class="slicebk-field">
+                            <span class="slicebk-field__label"><?php esc_html_e('Transfer key of the other site', 'slice-backup'); ?></span>
+                            <textarea id="slicebk-pull-key" rows="3" class="slicebk-key-input" spellcheck="false" autocomplete="off" placeholder="slicebk1.…"></textarea>
+                        </label>
+                        <label class="slicebk-field">
+                            <span class="slicebk-field__label"><?php esc_html_e('What to copy', 'slice-backup'); ?></span>
+                            <select id="slicebk-pull-preset">
+                                <?php foreach ($slice_backup_presets as $slice_backup_key => $slice_backup_preset) : ?>
+                                    <?php if (!in_array($slice_backup_key, array('custom', 'turnkey_full'), true)) : ?>
+                                        <option value="<?php echo esc_attr($slice_backup_key); ?>"><?php echo esc_html($slice_backup_preset['title']); ?></option>
+                                    <?php endif; ?>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                        <div class="slicebk-inline">
+                            <button type="button" class="button button-primary" id="slicebk-pull-start"><span class="dashicons dashicons-download" aria-hidden="true"></span> <?php esc_html_e('Fetch from the other site', 'slice-backup'); ?></button>
+                            <span class="slicebk-test-result" id="slicebk-pull-result" role="status"></span>
+                        </div>
+                        <p class="slicebk-muted slicebk-small"><?php esc_html_e('The backup is created on the other site and downloaded here. You then choose what to restore on the Restore tab.', 'slice-backup'); ?></p>
+        </div>
+
+        <div class="slicebk-card slicebk-settings" id="slicebk-set-peer">
+            <h2 class="slicebk-card__title"><span class="dashicons dashicons-randomize" aria-hidden="true"></span><?php esc_html_e('Site-to-site transfer', 'slice-backup'); ?></h2>
+            <p class="slicebk-muted"><?php esc_html_e('Lets another site that runs this plugin send its backup here (push), or fetch a backup from here (pull), without downloading files to your computer.', 'slice-backup'); ?></p>
+
+            <p id="slicebk-peer-status">
+                <?php if (!empty($slice_backup_s['peer']['has_key'])) : ?>
+                    <span class="slicebk-badge slicebk-badge--warn"><?php esc_html_e('Active', 'slice-backup'); ?></span>
+                    <?php
+                    echo esc_html(sprintf(
+                        /* translators: %s: date and time. */
+                        __('A transfer key is active until %s.', 'slice-backup'),
+                        wp_date($slice_backup_datetime, (int) $slice_backup_s['peer']['expires'])
+                    ));
+                    ?>
+                <?php else : ?>
+                    <span class="slicebk-badge slicebk-badge--info"><?php esc_html_e('Off', 'slice-backup'); ?></span>
+                    <?php esc_html_e('No transfer key. Other sites cannot connect.', 'slice-backup'); ?>
+                <?php endif; ?>
+            </p>
+
+            <div class="slicebk-callout slicebk-callout--warning"><span class="dashicons dashicons-warning" aria-hidden="true"></span><p><?php esc_html_e('Anyone with the key can overwrite this site or copy it. Share it only with yourself, and revoke it when the transfer is done.', 'slice-backup'); ?></p></div>
+
+            <div class="slicebk-inline">
+                <label class="screen-reader-text" for="slicebk-peer-hours"><?php esc_html_e('Key valid for', 'slice-backup'); ?></label>
+                <select id="slicebk-peer-hours">
+                    <option value="1" selected><?php esc_html_e('Valid for 1 hour', 'slice-backup'); ?></option>
+                    <option value="24"><?php esc_html_e('Valid for 24 hours', 'slice-backup'); ?></option>
+                    <option value="72"><?php esc_html_e('Valid for 3 days', 'slice-backup'); ?></option>
+                    <option value="168"><?php esc_html_e('Valid for 7 days', 'slice-backup'); ?></option>
+                </select>
+                <button type="button" class="button button-primary" id="slicebk-peer-generate"><?php esc_html_e('Create transfer key', 'slice-backup'); ?></button>
+                <button type="button" class="button slicebk-button-ghost-danger" id="slicebk-peer-revoke" <?php disabled(empty($slice_backup_s['peer']['has_key'])); ?>><?php esc_html_e('Revoke key', 'slice-backup'); ?></button>
+            </div>
+            <div class="slicebk-field slicebk-peer-key" id="slicebk-peer-key-row" hidden>
+                <span class="slicebk-field__label"><?php esc_html_e('Transfer key (shown once — copy it now)', 'slice-backup'); ?></span>
+                <textarea id="slicebk-peer-key" rows="3" class="slicebk-key-input" readonly></textarea>
+                <p><button type="button" class="button" id="slicebk-peer-copy"><span class="dashicons dashicons-clipboard" aria-hidden="true"></span> <?php esc_html_e('Copy key', 'slice-backup'); ?></button></p>
+            </div>
+        </div>
+        </div>
+        </div>
+    </section>
+
     <!-- SETTINGS -->
     <section class="slicebk-panel" id="slicebk-panel-settings" role="tabpanel" aria-labelledby="slicebk-tab-settings" hidden>
         <?php
@@ -784,11 +853,10 @@ $slice_backup_problems = array_filter(
         $slice_backup_sched    = $slice_backup_s['schedule'];
         $slice_backup_datetime = (string) get_option('date_format') . ' ' . (string) get_option('time_format');
         ?>
-        <p class="slicebk-panel__intro"><?php esc_html_e('Cloud storage, transfers between sites, scheduled backups, encryption and general options. Each section has its own Save button.', 'slice-backup'); ?></p>
+        <p class="slicebk-panel__intro"><?php esc_html_e('Cloud storage, scheduled backups, encryption and general options. Each section has its own Save button.', 'slice-backup'); ?></p>
         <div class="slicebk-settings-layout">
         <nav class="slicebk-settings-nav" aria-label="<?php esc_attr_e('Settings sections', 'slice-backup'); ?>">
             <a href="#slicebk-set-cloud"><span class="dashicons dashicons-cloud" aria-hidden="true"></span><?php esc_html_e('Cloud storage', 'slice-backup'); ?></a>
-            <a href="#slicebk-set-peer"><span class="dashicons dashicons-randomize" aria-hidden="true"></span><?php esc_html_e('Site-to-site transfer', 'slice-backup'); ?></a>
             <a href="#slicebk-set-schedule"><span class="dashicons dashicons-clock" aria-hidden="true"></span><?php esc_html_e('Scheduled backups', 'slice-backup'); ?></a>
             <a href="#slicebk-set-preupdate"><span class="dashicons dashicons-update" aria-hidden="true"></span><?php esc_html_e('Before updates', 'slice-backup'); ?></a>
             <a href="#slicebk-set-encryption"><span class="dashicons dashicons-lock" aria-hidden="true"></span><?php esc_html_e('Encryption', 'slice-backup'); ?></a>
@@ -972,47 +1040,6 @@ $slice_backup_problems = array_filter(
             </div>
         </form>
 
-        <!-- Site-to-site transfer -->
-        <div class="slicebk-card slicebk-settings" id="slicebk-set-peer">
-            <h2 class="slicebk-card__title"><span class="dashicons dashicons-randomize" aria-hidden="true"></span><?php esc_html_e('Site-to-site transfer', 'slice-backup'); ?></h2>
-            <p class="slicebk-muted"><?php esc_html_e('Lets another site that runs this plugin send its backup here (push), or fetch a backup from here (pull), without downloading files to your computer.', 'slice-backup'); ?></p>
-
-            <p id="slicebk-peer-status">
-                <?php if (!empty($slice_backup_s['peer']['has_key'])) : ?>
-                    <span class="slicebk-badge slicebk-badge--warn"><?php esc_html_e('Active', 'slice-backup'); ?></span>
-                    <?php
-                    echo esc_html(sprintf(
-                        /* translators: %s: date and time. */
-                        __('A transfer key is active until %s.', 'slice-backup'),
-                        wp_date($slice_backup_datetime, (int) $slice_backup_s['peer']['expires'])
-                    ));
-                    ?>
-                <?php else : ?>
-                    <span class="slicebk-badge slicebk-badge--info"><?php esc_html_e('Off', 'slice-backup'); ?></span>
-                    <?php esc_html_e('No transfer key. Other sites cannot connect.', 'slice-backup'); ?>
-                <?php endif; ?>
-            </p>
-
-            <div class="slicebk-callout slicebk-callout--warning"><span class="dashicons dashicons-warning" aria-hidden="true"></span><p><?php esc_html_e('Anyone with the key can overwrite this site or copy it. Share it only with yourself, and revoke it when the transfer is done.', 'slice-backup'); ?></p></div>
-
-            <div class="slicebk-inline">
-                <label class="screen-reader-text" for="slicebk-peer-hours"><?php esc_html_e('Key valid for', 'slice-backup'); ?></label>
-                <select id="slicebk-peer-hours">
-                    <option value="1" selected><?php esc_html_e('Valid for 1 hour', 'slice-backup'); ?></option>
-                    <option value="24"><?php esc_html_e('Valid for 24 hours', 'slice-backup'); ?></option>
-                    <option value="72"><?php esc_html_e('Valid for 3 days', 'slice-backup'); ?></option>
-                    <option value="168"><?php esc_html_e('Valid for 7 days', 'slice-backup'); ?></option>
-                </select>
-                <button type="button" class="button button-primary" id="slicebk-peer-generate"><?php esc_html_e('Create transfer key', 'slice-backup'); ?></button>
-                <button type="button" class="button slicebk-button-ghost-danger" id="slicebk-peer-revoke" <?php disabled(empty($slice_backup_s['peer']['has_key'])); ?>><?php esc_html_e('Revoke key', 'slice-backup'); ?></button>
-            </div>
-            <div class="slicebk-field slicebk-peer-key" id="slicebk-peer-key-row" hidden>
-                <span class="slicebk-field__label"><?php esc_html_e('Transfer key (shown once — copy it now)', 'slice-backup'); ?></span>
-                <textarea id="slicebk-peer-key" rows="3" class="slicebk-key-input" readonly></textarea>
-                <p><button type="button" class="button" id="slicebk-peer-copy"><span class="dashicons dashicons-clipboard" aria-hidden="true"></span> <?php esc_html_e('Copy key', 'slice-backup'); ?></button></p>
-            </div>
-        </div>
-
         <!-- Schedule -->
         <form class="slicebk-card slicebk-settings" id="slicebk-set-schedule" data-section="schedule" novalidate>
             <h2 class="slicebk-card__title"><span class="dashicons dashicons-clock" aria-hidden="true"></span><?php esc_html_e('Scheduled backups', 'slice-backup'); ?></h2>
@@ -1020,7 +1047,17 @@ $slice_backup_problems = array_filter(
             <div class="slicebk-schedule-status">
                 <div>
                     <span class="slicebk-muted slicebk-small"><?php esc_html_e('Next backup', 'slice-backup'); ?></span>
-                    <strong id="slicebk-next-run"><?php echo $view['nextRun'] ? esc_html(wp_date($slice_backup_datetime, (int) $view['nextRun'])) : esc_html__('Not scheduled', 'slice-backup'); ?></strong>
+                    <strong id="slicebk-next-run">
+                        <?php if ($view['nextRun']) : ?>
+                            <span class="slicebk-block"><?php
+                            /* translators: %s: date and time. */
+                            echo esc_html(sprintf(__('Site time: %s', 'slice-backup'), \SliceBackup\Plugin::siteTime((int) $view['nextRun'])));
+                            ?></span>
+                            <span class="slicebk-block" data-local-ts="<?php echo esc_attr((string) (int) $view['nextRun']); ?>"></span>
+                        <?php else : ?>
+                            <?php esc_html_e('Not scheduled', 'slice-backup'); ?>
+                        <?php endif; ?>
+                    </strong>
                 </div>
                 <div>
                     <span class="slicebk-muted slicebk-small"><?php esc_html_e('Last scheduled backup', 'slice-backup'); ?></span>
@@ -1031,7 +1068,9 @@ $slice_backup_problems = array_filter(
                             esc_html_e('None yet', 'slice-backup');
                         } else {
                             echo '<span class="slicebk-badge slicebk-badge--' . esc_attr($slice_backup_last['status'] === 'done' ? 'ok' : 'fail') . '">' . esc_html($slice_backup_last['status'] === 'done' ? __('OK', 'slice-backup') : __('Failed', 'slice-backup')) . '</span> ';
-                            echo esc_html(wp_date($slice_backup_datetime, (int) $slice_backup_last['time']));
+                            /* translators: %s: date and time. */
+                            echo '<span class="slicebk-block">' . esc_html(sprintf(__('Site time: %s', 'slice-backup'), \SliceBackup\Plugin::siteTime((int) $slice_backup_last['time']))) . '</span>';
+                            echo '<span class="slicebk-block" data-local-ts="' . esc_attr((string) (int) $slice_backup_last['time']) . '"></span>';
                             if ($slice_backup_last['status'] !== 'done' && !empty($slice_backup_last['error'])) {
                                 echo '<small class="slicebk-block slicebk-error-text">' . esc_html($slice_backup_last['error']) . '</small>';
                             }

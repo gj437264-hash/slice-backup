@@ -609,6 +609,16 @@ final class Plugin {
     }
 
     /**
+     * A moment in the site's time zone, with its UTC offset so it cannot be read as the viewer's time.
+     */
+    public static function siteTime(int $timestamp): string {
+        $format = (string) get_option('date_format') . ' ' . (string) get_option('time_format');
+
+        /* translators: 1: date and time, 2: offset from UTC such as +05:30. */
+        return sprintf(__('%1$s (UTC%2$s)', 'slice-backup'), (string) wp_date($format, $timestamp), (string) wp_date('P', $timestamp));
+    }
+
+    /**
      * Data for the admin page template.
      *
      * @return array<string, mixed>

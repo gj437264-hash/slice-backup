@@ -143,9 +143,9 @@ Move a WordPress site directly from one server to another without first download
 
 #### Push
 
-1. On the receiving site, create a transfer key under **Settings → Site-to-site Transfer**.
+1. On the receiving site, create a transfer key on the **Migration** tab.
 2. Choose a validity period between **1 hour and 7 days**.
-3. On the source site, enable **Send directly to another site**.
+3. On the source site, open **Migration → Send this site to another site**.
 4. Enter the transfer key.
 5. Optionally restore the backup automatically on the destination site.
 
@@ -153,7 +153,7 @@ Move a WordPress site directly from one server to another without first download
 
 On the destination site:
 
-1. Go to **Restore → From another site**.
+1. Go to **Migration → Fetch another site to this one**.
 2. Enter the source site's transfer key.
 3. Start the transfer.
 
@@ -591,6 +591,29 @@ slice_backup_after_restore
 ---
 
 ## Changelog
+
+Summary only; the full text is in `changelog.txt`.
+
+### 2.4.0
+- Security hardening for the webhook address, SFTP confirmation, S3-compatible endpoints and encrypted backups.
+- New Migration tab for export, import and site-to-site transfer.
+- Scheduled backups show the next and last run in site time and your own time.
+- PHP 8.2 or newer is now required. S3 listing and retries are time limited. Added a security contact.
+
+### 2.3.0
+- Security release: restoring a backup you did not make yourself is safer.
+
+### 2.2.0
+- Restore checks which folders the host allows before it starts, stops a damaged backup before it touches the site, and fixes S3-compatible uploads and downloads.
+
+### 2.1.0 and 2.0.0
+- Security audit fixes, including signed site-to-site answers and a stricter database and file restore.
+
+### 1.2.0
+- Basic and Advanced views, backup verification and health summary, recovery points before updates, address check and optional redirects, clearer interface with a Help tab.
+
+### 1.1.4
+- A WordPress core restore writes only core folders and core PHP files.
 
 ### 1.1.3
 - Restores no longer deactivate plugins or switch themes on their own. Doing so is an option on the restore screen (and `--isolate` in WP-CLI) that is off by default; when it is off, incompatible plugins and themes are only listed in the restore report. When it is on, plugins are deactivated with `deactivate_plugins()` and only a theme that is already installed is switched to. Slice Backup no longer downloads a theme from WordPress.org.

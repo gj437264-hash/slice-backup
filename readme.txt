@@ -67,8 +67,8 @@ Important: if the passphrase of an encrypted backup is lost, the backup cannot b
 
 = Site-to-site transfer =
 
-* **Push:** on the receiving site, create a transfer key under Settings > Site-to-site transfer (valid for 1 hour by default, up to 7 days; it stops working once the other site has started the restore, and it is only accepted for sites on https). On the source site, tick "Send directly to another site" and paste the key.
-* **Pull:** on the destination site, open Restore > From another site and paste the source site's key.
+* **Push:** on the receiving site, create a transfer key on the Migration tab (valid for 1 hour by default, up to 7 days; it stops working once the other site has started the restore, and it is only accepted for sites on https). On the source site, paste the key under Migration > Send this site to another site.
+* **Pull:** on the destination site, open Migration > Fetch another site to this one and paste the source site's key.
 
 Requests are signed with HMAC-SHA256 and a single-use nonce, so old, replayed, changed or unsigned requests are rejected. The one exception is following the progress of a job the other site started, which uses that job's random 40-character token. Keys can be revoked at any time.
 
@@ -232,6 +232,11 @@ Security release: storage endpoints, SFTP, the webhook and encrypted backups.
 * SFTP: the first "Test connection" to a new server only fetches and shows its fingerprint; nothing is sent to it. Check the fingerprint with your host, click "Test connection" again to log in, then save. A fingerprint shown for one server is forgotten when you change the host or port.
 * S3-compatible storage with your own endpoint: plain http, an address on this server or a private network, and local-looking names now need you to tick "My storage server is on my own network, or uses plain http". An existing destination that already works that way is ticked for you when you update. Cloud metadata and link-local addresses (169.254.x.x, fe80::), "this host", and addresses with a user name or password in them are never accepted. The bucket name is checked, and the test says so when the endpoint uses plain http.
 * An encrypted backup that this site made can no longer be swapped for a plain file of the same name: the plugin remembers which of its own bundles were encrypted, and refuses to restore (or to download from your cloud account) a plain file under such a name, saying why. A backup uploaded or fetched from elsewhere is not affected.
+* New Migration tab, before Settings, with export, import and site-to-site transfer in one place. Sending and fetching a site and the transfer key moved there from Back up, Restore and Settings; they work as before.
+* Scheduled backups show the next and last run in both the site's time zone and your own. Before, the next run changed to your browser's time after saving, without saying so.
+* PHP 8.2 or newer is now required.
+* S3-compatible storage: listing stored backups stops with a clear message after 30 seconds, and waits before a retry no longer run past the time limit of a step.
+* Added a security contact (SECURITY.md and a FAQ entry) and removed unused extraction code.
 
 = 2.3.0 =
 Security release: restoring a bundle you did not make yourself is safer.
@@ -295,7 +300,7 @@ Older versions are listed in changelog.txt, included with the plugin.
 == Upgrade Notice ==
 
 = 2.4.0 =
-The webhook address is no longer shown on the Settings page (leave it empty to keep it), a new SFTP server must be confirmed with a first test before a login is tried, and an S3-compatible endpoint on plain http or a private network needs a tick box (set for you if it already works that way).
+Requires PHP 8.2 or newer. The webhook address is no longer shown on the Settings page (leave it empty to keep it), a new SFTP server must be confirmed with a first test before a login is tried, and an S3-compatible endpoint on plain http or a private network needs a tick box (set for you if it already works that way).
 
 = 2.3.0 =
 Security release: a restored bundle can no longer replace the plugin's own storage folder, smuggle PHP into media or translation folders, or run sub-queries in its database values. Update before restoring any bundle you did not make yourself.

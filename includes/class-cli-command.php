@@ -397,7 +397,7 @@ final class CliCommand {
      * ## OPTIONS
      *
      * <key>
-     * : Transfer key created on the other site (Settings > Site-to-site transfer).
+     * : Transfer key created on the other site (Migration tab).
      *
      * [--preset=<preset>]
      * : What to copy.

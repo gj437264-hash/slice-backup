@@ -77,7 +77,7 @@ final class Peer {
     public static function parseKey(string $key): array {
         $key = trim(preg_replace('/\s+/', '', $key) ?? '');
         if (strpos($key, self::PREFIX) !== 0) {
-            throw new \InvalidArgumentException(esc_html__('This is not a transfer key. Generate one on the other site under Settings > Site-to-site transfer.', 'slice-backup'));
+            throw new \InvalidArgumentException(esc_html__('This is not a transfer key. Generate one on the other site on the Migration tab.', 'slice-backup'));
         }
         $json = base64_decode(strtr(substr($key, strlen(self::PREFIX)), '-_', '+/'), true); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
         $data = is_string($json) ? json_decode($json, true) : null;
