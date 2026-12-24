@@ -126,7 +126,7 @@ final class UrlInventory {
                 $marks = implode(',', array_fill(0, count($types), '%s'));
                 $args  = array_merge(array((int) $state['last']), $types, array(self::PAGE));
                 $rows  = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                    $wpdb->prepare(
+                    $wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $args holds one value per placeholder.
                         "SELECT ID, post_type, post_name, post_parent, post_date, post_date_gmt, post_status, guid FROM {$wpdb->posts} WHERE ID > %d AND post_status = 'publish' AND post_password = '' AND post_type IN ($marks) ORDER BY ID ASC LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
                         $args
                     ),
@@ -160,7 +160,7 @@ final class UrlInventory {
                 $marks = implode(',', array_fill(0, count($taxonomies), '%s'));
                 $args  = array_merge(array((int) $state['last']), $taxonomies, array(self::PAGE));
                 $rows  = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                    $wpdb->prepare(
+                    $wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $args holds one value per placeholder.
                         "SELECT t.term_id, t.slug, tt.taxonomy FROM {$wpdb->terms} t INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_id = t.term_id WHERE t.term_id > %d AND tt.count > 0 AND tt.taxonomy IN ($marks) ORDER BY t.term_id ASC LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
                         $args
                     ),

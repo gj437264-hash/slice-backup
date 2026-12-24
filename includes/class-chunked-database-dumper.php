@@ -322,7 +322,7 @@ class ChunkedDatabaseDumper {
                 $order = DbUtil::orderColumns($actual);
                 if ($order !== array()) {
                     // Only this tail is prepared here: $sql above already holds prepared values (a LIKE with % in it).
-                    $sql .= $wpdb->prepare(' ORDER BY ' . implode(', ', array_fill(0, count($order), '%i')) . ' ASC LIMIT %d OFFSET %d', array_merge($order, array($limit, $offset))); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Placeholders are %i and %d only.
+                    $sql .= $wpdb->prepare(' ORDER BY ' . implode(', ', array_fill(0, count($order), '%i')) . ' ASC LIMIT %d OFFSET %d', array_merge($order, array($limit, $offset))); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Placeholders are %i and %d only, one per value in the merged array.
                 } else {
                     $sql .= $wpdb->prepare(' LIMIT %d OFFSET %d', $limit, $offset);
                 }

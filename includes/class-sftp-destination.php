@@ -113,7 +113,7 @@ final class SftpDestination implements Destination {
         // backup, a restore or a test of another host never trusts a new server on its own.
         if ($pinned === '') {
             if (!empty($this->config['sftp_reveal_only'])) {
-                throw new SftpUnconfirmed($this->fingerprint); // The test shows it to the admin; nothing is sent.
+                throw new SftpUnconfirmed($this->fingerprint); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not output here: the test shows it to the admin, escaped, and nothing is sent.
             }
             throw new \RuntimeException(
                 esc_html__('This SFTP server\'s identity has not been confirmed yet, so no login was tried. Click "Test connection", check the fingerprint it shows, then save the settings.', 'slice-backup')
