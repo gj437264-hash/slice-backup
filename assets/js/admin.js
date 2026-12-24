@@ -2914,6 +2914,80 @@
 	});
 
 	/* ------------------------------------------------------------------ */
+	/* Getting-started checklist                                           */
+	/* ------------------------------------------------------------------ */
+
+	// Only "dismissed" and "a backup was downloaded" are remembered, in this browser.
+	(function () {
+		var card = $('#slicebk-checklist');
+		if (!card) {
+			return;
+		}
+		var show = $('#slicebk-checklist-show');
+
+		function read(key) {
+			try {
+				return window.localStorage.getItem('slicebk-' + key) === '1';
+			} catch (e) {
+				return false;
+			}
+		}
+
+		function write(key, on) {
+			try {
+				window.localStorage.setItem('slicebk-' + key, on ? '1' : '0');
+			} catch (e) { /* storage may be blocked; the choice then lasts for this page only */ }
+		}
+
+		function tick(key) {
+			var item = $('[data-task="' + key + '"]', card);
+			if (!item) {
+				return;
+			}
+			item.classList.add('is-done');
+			$('.dashicons', item).className = 'dashicons dashicons-yes-alt';
+			$('.slicebk-tasks__state', item).textContent = __('Done:', D);
+			$('.slicebk-tasks__go', item).hidden = true;
+		}
+
+		function count() {
+			/* translators: 1: finished steps, 2: all steps. */
+			$('#slicebk-checklist-count').textContent = sprintf(__('%1$d of %2$d done', D), $$('li.is-done', card).length, $$('li', card).length);
+		}
+
+		function setDismissed(dismissed) {
+			card.hidden = dismissed;
+			show.hidden = !dismissed;
+		}
+
+		if (read('downloaded')) {
+			tick('offsite');
+		}
+		count();
+		setDismissed(read('checklist-dismissed'));
+
+		$('#slicebk-checklist-dismiss').addEventListener('click', function () {
+			write('checklist-dismissed', true);
+			setDismissed(true);
+			show.focus();
+		});
+		show.addEventListener('click', function () {
+			write('checklist-dismissed', false);
+			setDismissed(false);
+			$('#slicebk-checklist-dismiss').focus();
+		});
+
+		document.addEventListener('click', function (event) {
+			var link = event.target.closest ? event.target.closest('a[href*="action=slice_backup_download"], #slicebk-export-download') : null;
+			if (link) {
+				write('downloaded', true);
+				tick('offsite');
+				count();
+			}
+		});
+	}());
+
+	/* ------------------------------------------------------------------ */
 	/* Basic / Advanced                                                    */
 	/* ------------------------------------------------------------------ */
 

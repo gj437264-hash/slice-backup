@@ -65,6 +65,7 @@ $slice_backup_tabs = array(
     'backups'  => array(__('Saved backups', 'slice-backup'), 'dashicons-portfolio'),
     'settings' => array(__('Settings', 'slice-backup'), 'dashicons-admin-generic'),
     'system'   => array(__('System', 'slice-backup'), 'dashicons-heart'),
+    'help'     => array(__('Help', 'slice-backup'), 'dashicons-editor-help'),
 );
 $slice_backup_status_labels = array(
     'ok'      => __('Passed', 'slice-backup'),
@@ -208,6 +209,35 @@ $slice_backup_problems = array_filter(
                 </button>
             </li>
         </ul>
+
+        <?php
+        // Ticks come from what the server already knows; only "dismissed" and "downloaded" are kept in the browser.
+        $slice_backup_tasks = array(
+            'checks'   => array(empty($slice_backup_problems), __('Server checks passed', 'slice-backup'), __('Open the checks', 'slice-backup'), 'system', ''),
+            'backup'   => array($slice_backup_home['state'] !== 'none', __('Create your first backup', 'slice-backup'), __('Create a backup', 'slice-backup'), 'export', ''),
+            'offsite'  => array((bool) $view['cloudReady'], __('Keep a copy somewhere else: download one, or add cloud storage', 'slice-backup'), __('Set up cloud storage', 'slice-backup'), 'settings', 'slicebk-set-cloud'),
+            'schedule' => array(!empty($view['settings']['schedule']['enabled']), __('Turn on scheduled backups', 'slice-backup'), __('Set up a schedule', 'slice-backup'), 'settings', 'slicebk-set-schedule'),
+        );
+        ?>
+        <div class="slicebk-card slicebk-checklist" id="slicebk-checklist">
+            <div class="slicebk-flow__head">
+                <h2 class="slicebk-card__title"><?php esc_html_e('Getting started', 'slice-backup'); ?> <span class="slicebk-muted slicebk-small" id="slicebk-checklist-count"></span></h2>
+                <button type="button" class="button-link" id="slicebk-checklist-dismiss"><?php esc_html_e('Dismiss', 'slice-backup'); ?></button>
+            </div>
+            <ul class="slicebk-tasks">
+                <?php foreach ($slice_backup_tasks as $slice_backup_key => $slice_backup_task) : ?>
+                    <li data-task="<?php echo esc_attr($slice_backup_key); ?>" class="<?php echo $slice_backup_task[0] ? 'is-done' : ''; ?>">
+                        <span class="dashicons <?php echo $slice_backup_task[0] ? 'dashicons-yes-alt' : 'dashicons-marker'; ?>" aria-hidden="true"></span>
+                        <span class="slicebk-tasks__text">
+                            <span class="screen-reader-text slicebk-tasks__state"><?php echo esc_html($slice_backup_task[0] ? __('Done:', 'slice-backup') : __('To do:', 'slice-backup')); ?></span>
+                            <?php echo esc_html($slice_backup_task[1]); ?>
+                        </span>
+                        <button type="button" class="button-link slicebk-tasks__go" data-go-tab="<?php echo esc_attr($slice_backup_task[3]); ?>"<?php echo $slice_backup_task[4] !== '' ? ' data-go-section="' . esc_attr($slice_backup_task[4]) . '"' : ''; ?><?php echo $slice_backup_task[0] ? ' hidden' : ''; ?>><?php echo esc_html($slice_backup_task[2]); ?></button>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        </div>
+        <p><button type="button" class="button-link" id="slicebk-checklist-show" hidden><?php esc_html_e('Show the getting-started checklist', 'slice-backup'); ?></button></p>
 
         <h2 class="slicebk-home-heading"><?php esc_html_e('What do you want to do?', 'slice-backup'); ?></h2>
         <ul class="slicebk-usecases">
@@ -842,8 +872,9 @@ $slice_backup_problems = array_filter(
             <div class="slicebk-empty" id="slicebk-backups-empty" hidden>
                 <span class="dashicons dashicons-portfolio" aria-hidden="true"></span>
                 <h3 id="slicebk-backups-empty-title"><?php esc_html_e('No backups yet', 'slice-backup'); ?></h3>
-                <p class="slicebk-muted"><?php esc_html_e('Backups you create or upload appear here.', 'slice-backup'); ?></p>
+                <p class="slicebk-muted"><?php esc_html_e('Backups you create or upload appear here. Start with a backup of this site, or upload one made on another site.', 'slice-backup'); ?></p>
                 <button type="button" class="button button-primary" data-go-tab="export"><?php esc_html_e('Create a backup', 'slice-backup'); ?></button>
+                <button type="button" class="button" data-go-tab="import" data-go-source="upload"><?php esc_html_e('Upload a backup file', 'slice-backup'); ?></button>
             </div>
         </div>
     </section>
@@ -1564,6 +1595,37 @@ $slice_backup_problems = array_filter(
                     </li>
                 <?php endforeach; ?>
             </ul>
+        </div>
+    </section>
+
+    <!-- HELP: best practices, then the same topics as the WordPress Help button. -->
+    <section class="slicebk-panel" id="slicebk-panel-help" role="tabpanel" aria-labelledby="slicebk-tab-help" hidden>
+        <div class="slicebk-layout slicebk-layout--narrow">
+            <div class="slicebk-layout__main">
+                <div class="slicebk-card">
+                    <h2 class="slicebk-card__title"><?php esc_html_e('Best practices', 'slice-backup'); ?></h2>
+                    <ul class="slicebk-list">
+                        <li><?php esc_html_e('Keep at least one copy away from this server: download it, or add your own cloud storage.', 'slice-backup'); ?></li>
+                        <li><?php esc_html_e('Encrypt backups that leave the server, and write the passphrase down. Nobody can recover it for you.', 'slice-backup'); ?></li>
+                        <li><?php esc_html_e('Turn on a schedule, and look at Home now and then for failed or overdue backups.', 'slice-backup'); ?></li>
+                        <li><?php esc_html_e('Before a big change, back up the database, or turn on recovery points before updates under Settings.', 'slice-backup'); ?></li>
+                        <li><?php esc_html_e('Try a restore on a staging site. A verified backup is intact, but only a restore shows that it works on a server.', 'slice-backup'); ?></li>
+                        <li><?php esc_html_e('Before restoring, make a full backup of this site: media and other copied files cannot be undone.', 'slice-backup'); ?></li>
+                        <li><?php esc_html_e('Revoke a transfer key as soon as the transfer is done.', 'slice-backup'); ?></li>
+                    </ul>
+                </div>
+                <div class="slicebk-card">
+                    <h2 class="slicebk-card__title"><?php esc_html_e('Help topics', 'slice-backup'); ?></h2>
+                    <?php foreach ((array) require SLICE_BACKUP_PATH . 'views/help-tabs.php' as $slice_backup_topic) : ?>
+                        <details class="slicebk-details">
+                            <summary><?php echo esc_html((string) $slice_backup_topic['title']); ?></summary>
+                            <?php foreach ((array) $slice_backup_topic['paragraphs'] as $slice_backup_paragraph) : ?>
+                                <p><?php echo esc_html((string) $slice_backup_paragraph); ?></p>
+                            <?php endforeach; ?>
+                        </details>
+                    <?php endforeach; ?>
+                </div>
+            </div>
         </div>
     </section>
 

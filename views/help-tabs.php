@@ -17,7 +17,7 @@ return array(
         'title'      => __('Overview', 'slice-backup'),
         'paragraphs' => array(
             __('Slice Backup saves this site\'s database and files as one backup file, puts a backup back onto a site, and moves sites between servers.', 'slice-backup'),
-            __('Back up creates a backup. Saved backups lists the backups on this server and in your cloud storage. Restore puts a backup back onto this site. Migration moves a site, with a file or directly between two sites. Settings holds cloud storage, scheduled backups, encryption and general options. System checks whether this server is ready.', 'slice-backup'),
+            __('Home shows the backup status and leads to the main actions, with step-by-step guides. Back up creates a backup. Saved backups lists the backups on this server and in your cloud storage. Restore puts a backup back onto this site. Migration moves a site, with a file or directly between two sites. Settings holds cloud storage, scheduled backups, encryption and general options. System checks whether this server is ready.', 'slice-backup'),
             __('Backups and restores run on the server in small steps that continue automatically, so you can leave the page while they run.', 'slice-backup'),
         ),
     ),

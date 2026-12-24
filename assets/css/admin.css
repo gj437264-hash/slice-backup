@@ -1428,6 +1428,35 @@
 	gap: 8px;
 }
 
+.slicebk-checklist {
+	margin-top: 20px;
+}
+
+.slicebk-tasks {
+	margin: 0;
+}
+
+.slicebk-tasks li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+	padding: 6px 0;
+}
+
+.slicebk-tasks li > .dashicons {
+	color: var(--slicebk-muted);
+}
+
+.slicebk-tasks li.is-done > .dashicons {
+	color: var(--slicebk-ok);
+}
+
+.slicebk-tasks__text {
+	flex: 1 1 220px;
+}
+
 /* Use cases and guided flows -------------------------------------------- */
 
 .slicebk-home-heading {
