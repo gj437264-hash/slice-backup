@@ -1422,6 +1422,113 @@
 	}
 }
 
+/* Use cases and guided flows -------------------------------------------- */
+
+.slicebk-home-heading {
+	margin: 24px 0 12px;
+	font-size: 16px;
+}
+
+.slicebk-usecases {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+	gap: 12px;
+	margin: 0 0 20px;
+}
+
+.slicebk-usecases li {
+	margin: 0;
+}
+
+.slicebk-usecase {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+	width: 100%;
+	height: 100%;
+	padding: 14px 16px;
+	border: 1px solid var(--slicebk-border);
+	border-radius: var(--slicebk-radius);
+	background: var(--slicebk-surface);
+	color: var(--slicebk-text);
+	text-align: start;
+	cursor: pointer;
+}
+
+.slicebk-usecase:hover {
+	border-color: var(--slicebk-accent);
+	background: var(--slicebk-accent-soft);
+}
+
+.slicebk-usecase:focus-visible {
+	outline: 2px solid var(--slicebk-accent);
+	outline-offset: 2px;
+}
+
+.slicebk-usecase > .dashicons {
+	flex: none;
+	color: var(--slicebk-accent);
+}
+
+.slicebk-flow {
+	margin-bottom: 20px;
+	border-color: var(--slicebk-accent);
+}
+
+.slicebk-flow__head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.slicebk-flow__steps {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 20px;
+	margin: 0 0 8px;
+	padding: 0;
+	list-style: none;
+}
+
+.slicebk-flow__steps li {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0;
+	color: var(--slicebk-muted);
+}
+
+.slicebk-flow__steps li[aria-current="step"] {
+	color: var(--slicebk-text);
+	font-weight: 600;
+}
+
+.slicebk-flow__steps li[aria-current="step"] .slicebk-step {
+	background: var(--slicebk-accent);
+	color: #fff;
+}
+
+.slicebk-flow__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 12px;
+}
+
+.slicebk-preflight li {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+}
+
+@media (max-width: 782px) {
+	.slicebk-flow__steps {
+		flex-direction: column;
+	}
+}
+
 /* Job result notice and confirmations ----------------------------------- */
 
 .slicebk-notice {

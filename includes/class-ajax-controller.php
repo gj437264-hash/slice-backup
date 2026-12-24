@@ -662,7 +662,21 @@ final class AjaxController {
 
     public static function estimate(): void {
         self::guard();
-        wp_send_json_success(array('sizes' => SystemCheck::estimateSizes()));
+
+        // Shown next to the estimate so a backup that may not fit is noticed before it starts.
+        $free = false;
+        try {
+            $free = function_exists('disk_free_space') ? @disk_free_space(Storage::dir()) : false; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Not available on every host; the screen then shows nothing.
+        } catch (\Throwable $e) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch
+            // The estimate is still useful without the free space.
+        }
+
+        wp_send_json_success(
+            array(
+                'sizes'     => SystemCheck::estimateSizes(),
+                'freeBytes' => $free === false ? null : (float) $free,
+            )
+        );
     }
 
     public static function lastReport(): void {

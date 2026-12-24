@@ -126,6 +126,34 @@ $slice_backup_problems = array_filter(
     <!-- A failure or warnings from the last job. Stays until dismissed. -->
     <div class="slicebk-card slicebk-notice" id="slicebk-job-notice" tabindex="-1" hidden></div>
 
+    <!-- GUIDED FLOW: numbered steps that lead through the screens below. Filled in by admin.js. -->
+    <section class="slicebk-card slicebk-flow" id="slicebk-flow" aria-labelledby="slicebk-flow-title" hidden></section>
+    <template id="slicebk-preflight">
+        <ul class="slicebk-preflight">
+            <?php
+            $slice_backup_shown = 0;
+            foreach ($view['checks'] as $slice_backup_row) :
+                // Always the two a backup depends on; otherwise only what needs attention.
+                if (!in_array($slice_backup_row['status'], array('fail', 'warn'), true) && !in_array($slice_backup_row['id'], array('zip', 'disk'), true)) {
+                    continue;
+                }
+                ++$slice_backup_shown;
+                ?>
+                <li data-status="<?php echo esc_attr($slice_backup_row['status']); ?>">
+                    <span class="slicebk-badge slicebk-badge--<?php echo esc_attr($slice_backup_row['status']); ?>"><?php echo esc_html($slice_backup_status_labels[$slice_backup_row['status']] ?? ''); ?></span>
+                    <span><strong><?php echo esc_html($slice_backup_row['label']); ?>:</strong> <?php echo esc_html($slice_backup_row['value']); ?>
+                        <?php if ($slice_backup_row['help'] !== '') : ?>
+                            <small class="slicebk-block slicebk-muted"><?php echo esc_html($slice_backup_row['help']); ?></small>
+                        <?php endif; ?>
+                    </span>
+                </li>
+            <?php endforeach; ?>
+            <?php if ($slice_backup_shown === 0) : ?>
+                <li data-status="ok"><span class="slicebk-badge slicebk-badge--ok"><?php esc_html_e('Passed', 'slice-backup'); ?></span> <span><?php esc_html_e('No problems found in the server checks.', 'slice-backup'); ?></span></li>
+            <?php endif; ?>
+        </ul>
+    </template>
+
     <!-- HOME -->
     <?php
     $slice_backup_home       = (array) $view['health'];
@@ -179,6 +207,33 @@ $slice_backup_problems = array_filter(
                     <span><?php esc_html_e('Create one file with your database and files.', 'slice-backup'); ?></span>
                 </button>
             </li>
+        </ul>
+
+        <h2 class="slicebk-home-heading"><?php esc_html_e('What do you want to do?', 'slice-backup'); ?></h2>
+        <ul class="slicebk-usecases">
+            <?php
+            $slice_backup_cases = array(
+                'move'     => array(__('Move to a new host', 'slice-backup'), __('Back up here, then restore on the new server.', 'slice-backup'), 'dashicons-migrate'),
+                'staging'  => array(__('Copy to staging', 'slice-backup'), __('Send this site to a staging site you have already set up.', 'slice-backup'), 'dashicons-admin-page'),
+                'subsite'  => array(__('Extract a multisite subsite', 'slice-backup'), __('Turn one site of the network into a standalone backup.', 'slice-backup'), 'dashicons-networking'),
+                'schedule' => array(__('Schedule backups', 'slice-backup'), __('Back up automatically and choose what to keep.', 'slice-backup'), 'dashicons-clock'),
+                'restore'  => array(__('Restore my site', 'slice-backup'), __('Put a backup back, step by step.', 'slice-backup'), 'dashicons-backup'),
+            );
+            if (!$view['isMultisite']) {
+                unset($slice_backup_cases['subsite']);
+            }
+            foreach ($slice_backup_cases as $slice_backup_key => $slice_backup_case) :
+                ?>
+                <li>
+                    <button type="button" class="slicebk-usecase" data-flow="<?php echo esc_attr($slice_backup_key); ?>">
+                        <span class="dashicons <?php echo esc_attr($slice_backup_case[2]); ?>" aria-hidden="true"></span>
+                        <span>
+                            <strong><?php echo esc_html($slice_backup_case[0]); ?></strong>
+                            <span class="slicebk-block slicebk-muted"><?php echo esc_html($slice_backup_case[1]); ?></span>
+                        </span>
+                    </button>
+                </li>
+            <?php endforeach; ?>
         </ul>
 
         <div class="slicebk-tiles">
@@ -389,6 +444,7 @@ $slice_backup_problems = array_filter(
                         <span><?php esc_html_e('Estimated size (before compression)', 'slice-backup'); ?></span>
                         <strong id="slicebk-export-estimate">…</strong>
                     </p>
+                    <p id="slicebk-space-note" hidden></p>
                     <div class="slicebk-callout slicebk-callout--warning" id="slicebk-config-warning" hidden>
                         <span class="dashicons dashicons-lock" aria-hidden="true"></span>
                         <p><?php esc_html_e('Includes a short summary of wp-config.php: a few non-secret settings only, never authentication keys, salts or database credentials. Keep this backup private anyway.', 'slice-backup'); ?></p>

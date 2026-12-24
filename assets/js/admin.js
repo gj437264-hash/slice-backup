@@ -705,6 +705,17 @@
 
 		$('#slicebk-contents-count').textContent = sprintf(__('%1$d of %2$d selected', D), chosen.length, componentKeys.length);
 		$('#slicebk-export-estimate').textContent = !chosen.length ? '—' : (known ? (partial ? '≥ ' : '') + formatBytes(total) : __('Calculating…', D));
+		var space = $('#slicebk-space-note');
+		if (space) {
+			var free = state.freeBytes;
+			var short = typeof free === 'number' && total > free;
+			space.hidden = typeof free !== 'number';
+			space.className = short ? 'slicebk-error-text' : 'slicebk-muted slicebk-small';
+			space.textContent = typeof free !== 'number' ? '' : sprintf(short
+				/* translators: %s: free disk space. */
+				? __('Warning: only %s is free on this server, so this backup may not fit. Include less, or free some space first.', D)
+				: __('Free space on this server: %s', D), formatBytes(free));
+		}
 		$('#slicebk-config-warning').hidden = chosen.indexOf('root_files') === -1 || (encrypt && encrypt.checked);
 		$('#slicebk-export-empty').hidden = chosen.length > 0;
 		$('#slicebk-export-start').disabled = chosen.length === 0 || state.busy;
@@ -781,6 +792,7 @@
 	function loadEstimate() {
 		request('slice_backup_estimate').then(function (data) {
 			state.sizes = data.sizes || {};
+			state.freeBytes = typeof data.freeBytes === 'number' ? data.freeBytes : null;
 			Object.keys(state.sizes).forEach(function (key) {
 				var target = exportForm.querySelector('[data-size-for="' + key + '"]');
 				if (target) {
@@ -829,6 +841,7 @@
 		updateHomeAfterBackup();
 		activateTab('export');
 		card.focus();
+		flowEvent(res.pushedTo ? 'push' : 'export');
 		toast(res.localDeleted ? __('Backup uploaded to cloud storage; the server copy was removed.', D) : __('Backup created.', D));
 		if (res.deletedOldBundles && res.deletedOldBundles.length) {
 			toast(sprintf(_n('%d older backup was removed by the retention rules.', '%d older backups were removed by the retention rules.', res.deletedOldBundles.length, D), res.deletedOldBundles.length), 'info');
@@ -1475,6 +1488,7 @@
 		updateRestoreButton();
 		syncRestoreChecks();
 		updateRestoreNote();
+		flowEvent('bundle');
 	}
 
 	function syncRestoreChecks() {
@@ -1755,6 +1769,7 @@
 		target.focus();
 		toast(__('Restore finished.', D));
 		refreshRollbackBanner();
+		flowEvent('restore');
 	}
 
 	function showRestoreOutcome(job) {
@@ -2057,6 +2072,9 @@
 					}
 					showNextRun(res.nextRun, res.nextRunSite);
 					$('#slicebk-schedule-now').disabled = !res.settings.schedule.enabled;
+					if (res.settings.schedule.enabled) {
+						flowEvent('schedule');
+					}
 				}
 				if (section === 'encryption' || section === 'cloud') {
 					// Labels elsewhere on the page depend on these settings.
@@ -2658,6 +2676,237 @@
 		render();
 		return { render: render };
 	}());
+
+	/* ------------------------------------------------------------------ */
+	/* Guided flows                                                        */
+	/* ------------------------------------------------------------------ */
+
+	// A flow only explains and points: every action uses the normal screens, so it sends the same requests.
+	// A step with "waitFor" moves on by itself when that happens; "Next step" always works too.
+	var checkStep = {
+		title: __('Check this server', D),
+		text: __('These checks ran when the page loaded. Fix anything marked Failed before you continue.', D),
+		preflight: true
+	};
+	var finishOnNewSite = {
+		title: __('Finish on the new site', D),
+		text: __('Install WordPress and Slice Backup there. Open Slice Backup > Restore, upload the file, check the addresses, then restore. Afterwards log in with an account from this site.', D)
+	};
+	var downloadStep = {
+		title: __('Download the file', D),
+		text: __('Use "Download" on the "Backup ready" card, or later under Saved backups. The file may hold passwords and personal data, so keep it private.', D),
+		actions: [{ label: __('Open saved backups', D), tab: 'backups' }]
+	};
+
+	var flows = {
+		move: {
+			title: __('Move to a new host', D),
+			steps: [
+				checkStep,
+				{
+					title: __('Create the backup', D),
+					text: __('Keep "Everything" selected for a move, then select "Create backup". Progress is shown on this screen.', D),
+					actions: [{ label: __('Go to the backup form', D), tab: 'export', focus: 'slicebk-export-start' }],
+					waitFor: 'export'
+				},
+				downloadStep,
+				finishOnNewSite
+			]
+		},
+		staging: {
+			title: __('Copy to staging', D),
+			steps: [
+				checkStep,
+				{
+					title: __('Get the staging site\'s key', D),
+					text: __('You need a staging site that already has WordPress and Slice Backup: this plugin does not create one. There, open Slice Backup > Migration and create a transfer key.', D)
+				},
+				{
+					title: __('Send this site', D),
+					text: __('Paste the key, check it, then send. With "Restore it on the other site" ticked, you are asked to confirm before the staging site is overwritten.', D),
+					actions: [{ label: __('Go to "Send this site"', D), tab: 'migrate', section: 'slicebk-migrate-send', focus: 'slicebk-push-key' }],
+					waitFor: 'push'
+				},
+				{
+					title: __('Check the staging site', D),
+					text: __('Log in there with an account from this site and check some pages. If you sent without restoring, restore it there under Saved backups. Then revoke the transfer key on the staging site.', D)
+				}
+			]
+		},
+		subsite: {
+			title: __('Extract a multisite subsite', D),
+			steps: [
+				checkStep,
+				{
+					title: __('Choose the site and create the backup', D),
+					text: __('Choose "One site", pick it, keep "Convert to a standalone site" ticked, then select "Create backup".', D),
+					actions: [{
+						label: __('Choose the site', D),
+						tab: 'export',
+						focus: 'slicebk-subsite',
+						run: function () {
+							var radio = $('input[name="multisite_mode"][value="subsite"]');
+							if (radio) {
+								radio.click();
+							}
+						}
+					}],
+					waitFor: 'export'
+				},
+				downloadStep,
+				finishOnNewSite
+			]
+		},
+		schedule: {
+			title: __('Schedule backups', D),
+			steps: [
+				checkStep,
+				{
+					title: __('Add cloud storage (optional)', D),
+					text: __('A copy away from this server protects you if the server fails. Use your own storage account, then "Test connection" and save.', D),
+					actions: [{ label: __('Open cloud storage', D), tab: 'settings', section: 'slicebk-set-cloud' }]
+				},
+				{
+					title: __('Turn on the schedule', D),
+					text: __('Tick "Back up automatically", choose how often and what to keep, then "Save schedule".', D),
+					actions: [{ label: __('Open the schedule', D), tab: 'settings', section: 'slicebk-set-schedule' }],
+					waitFor: 'schedule'
+				},
+				{
+					title: __('Done', D),
+					text: __('The next run is shown under Settings. Scheduled backups depend on WP-Cron, which runs when the site is visited: on a quiet site, add a server cron job.', D),
+					actions: [{ label: __('See the next run', D), tab: 'settings', section: 'slicebk-set-schedule' }]
+				}
+			]
+		},
+		restore: {
+			title: __('Restore my site', D),
+			steps: [
+				checkStep,
+				{
+					title: __('Choose the backup', D),
+					text: __('Upload a backup file, or choose "Use a saved backup". Enter the passphrase if it is encrypted.', D),
+					actions: [{ label: __('Choose a backup', D), tab: 'import' }],
+					waitFor: 'bundle'
+				},
+				{
+					title: __('Review and restore', D),
+					text: __('Read what will be overwritten, tick the box, then "Restore now". You are asked to confirm once more.', D),
+					actions: [{ label: __('Go to the restore button', D), tab: 'import', focus: 'slicebk-restore-confirm' }],
+					waitFor: 'restore'
+				},
+				{
+					title: __('After the restore', D),
+					text: __('Log in with an account from the backup and check your pages. The database, plugins and themes can be put back for 7 days with "Undo this restore".', D),
+					actions: [{ label: __('Open the restore report', D), tab: 'import' }]
+				}
+			]
+		}
+	};
+
+	var flow = { key: null, step: 0 };
+
+	function renderFlow() {
+		var box = $('#slicebk-flow');
+		if (!box) {
+			return;
+		}
+		box.textContent = '';
+		box.hidden = !flow.key;
+		if (!flow.key) {
+			return;
+		}
+		var current = flows[flow.key];
+		var step = current.steps[flow.step];
+		var last = flow.step === current.steps.length - 1;
+
+		box.appendChild(el('div', { className: 'slicebk-flow__head' }, [
+			el('h2', { className: 'slicebk-card__title', id: 'slicebk-flow-title', tabindex: '-1', text: current.title }),
+			el('button', { type: 'button', className: 'button-link', text: __('Close guide', D), onClick: closeFlow })
+		]));
+		box.appendChild(el('ol', { className: 'slicebk-flow__steps' }, current.steps.map(function (s, index) {
+			var done = index < flow.step;
+			return el('li', { className: done ? 'is-done' : '', 'aria-current': index === flow.step ? 'step' : null }, [
+				el('span', { className: 'slicebk-step', 'aria-hidden': 'true' }, [done ? icon('dashicons-yes') : String(index + 1)]),
+				el('span', { text: s.title }),
+				done ? el('span', { className: 'screen-reader-text', text: __('(done)', D) }) : null
+			]);
+		})));
+
+		/* translators: 1: step number, 2: number of steps, 3: step title. */
+		box.appendChild(el('h3', { className: 'slicebk-subtitle', text: sprintf(__('Step %1$d of %2$d: %3$s', D), flow.step + 1, current.steps.length, step.title) }));
+		box.appendChild(el('p', { text: step.text }));
+		var template = $('#slicebk-preflight');
+		if (step.preflight && template && template.content) {
+			box.appendChild(document.importNode(template.content, true));
+		}
+
+		var buttons = (step.actions || []).map(function (action) {
+			return el('button', {
+				type: 'button',
+				className: 'button button-primary',
+				text: action.label,
+				'data-go-tab': action.tab,
+				'data-go-section': action.section,
+				'data-go-focus': action.focus,
+				onClick: action.run
+			});
+		});
+		if (flow.step > 0) {
+			buttons.push(el('button', { type: 'button', className: 'button', text: __('Back', D), onClick: function () { setFlowStep(flow.step - 1, true); } }));
+		}
+		buttons.push(el('button', {
+			type: 'button',
+			className: 'button' + (step.actions ? '' : ' button-primary'),
+			text: last ? __('Finish', D) : __('Next step', D),
+			onClick: last ? closeFlow : function () { setFlowStep(flow.step + 1, true); }
+		}));
+		box.appendChild(el('div', { className: 'slicebk-inline slicebk-flow__actions' }, buttons));
+	}
+
+	function setFlowStep(step, focus) {
+		flow.step = step;
+		renderFlow();
+		var current = flows[flow.key];
+		announce(sprintf(__('Step %1$d of %2$d: %3$s', D), step + 1, current.steps.length, current.steps[step].title));
+		if (focus) {
+			$('#slicebk-flow-title').focus();
+		}
+	}
+
+	function closeFlow() {
+		var key = flow.key;
+		flow.key = null;
+		renderFlow();
+		var card = $('[data-flow="' + key + '"]');
+		if (card && card.offsetParent !== null) {
+			card.focus();
+		} else {
+			var tab = $('.slicebk-tab.is-active');
+			if (tab) {
+				tab.focus();
+			}
+		}
+	}
+
+	/* Something the current step was waiting for has happened. Focus stays with the result. */
+	function flowEvent(name) {
+		if (!flow || !flow.key) {
+			return;
+		}
+		var steps = flows[flow.key].steps;
+		if (steps[flow.step].waitFor === name && flow.step < steps.length - 1) {
+			setFlowStep(flow.step + 1, false);
+		}
+	}
+
+	document.addEventListener('click', function (event) {
+		var card = event.target.closest ? event.target.closest('[data-flow]') : null;
+		if (card && flows[card.getAttribute('data-flow')]) {
+			flow.key = card.getAttribute('data-flow');
+			setFlowStep(0, true);
+		}
+	});
 
 	/* ------------------------------------------------------------------ */
 	/* Basic / Advanced                                                    */
