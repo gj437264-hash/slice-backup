@@ -131,7 +131,7 @@
 	gap: 4px;
 	margin: 16px 0 20px;
 	padding: 4px;
-	overflow-x: auto;
+	flex-wrap: wrap;
 	border: 1px solid var(--slicebk-border);
 	border-radius: var(--slicebk-radius);
 	background: var(--slicebk-surface);
@@ -2183,10 +2183,23 @@
 		gap: 8px;
 	}
 
+	/* The heading takes its own line above the buttons. */
+	.slicebk .slicebk-actions-col::before {
+		flex-basis: 100%;
+	}
+
 	.slicebk .slicebk-actions-col .button {
 		flex: 1 1 130px;
 		justify-content: center;
+		min-height: 44px;
 		margin: 0;
+	}
+
+	.slicebk .slicebk-field a[data-go-tab],
+	.slicebk label a[data-go-tab],
+	.slicebk p a[data-go-tab] {
+		display: inline-block;
+		padding-block: 14px;
 	}
 
 	/* Touch targets: at least 44px high. */
