@@ -1331,6 +1331,97 @@
 	color: var(--slicebk-fail);
 }
 
+/* Home ------------------------------------------------------------------ */
+
+.slicebk-home-details.button {
+	margin-inline-start: auto;
+}
+
+.slicebk-actions {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 16px;
+	margin: 20px 0;
+}
+
+.slicebk-actions li {
+	margin: 0;
+}
+
+.slicebk-action {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+	width: 100%;
+	height: 100%;
+	padding: 20px;
+	border: 1.5px solid var(--slicebk-accent);
+	border-radius: var(--slicebk-radius);
+	background: var(--slicebk-surface);
+	box-shadow: var(--slicebk-shadow);
+	color: var(--slicebk-text);
+	text-align: start;
+	cursor: pointer;
+}
+
+.slicebk-action:hover {
+	background: var(--slicebk-accent-soft);
+}
+
+.slicebk-action:focus-visible {
+	outline: 2px solid var(--slicebk-accent);
+	outline-offset: 2px;
+}
+
+.slicebk-action .dashicons {
+	width: 28px;
+	height: 28px;
+	color: var(--slicebk-accent);
+	font-size: 28px;
+}
+
+.slicebk-action strong {
+	font-size: 16px;
+}
+
+.slicebk-tiles {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 16px;
+}
+
+.slicebk-tiles > .slicebk-card {
+	margin: 0;
+}
+
+.slicebk-tile__title {
+	margin: 0 0 8px;
+	font-size: 13px;
+	color: var(--slicebk-muted);
+}
+
+.slicebk-tile__value {
+	margin: 6px 0;
+	font-size: 15px;
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 782px) {
+	.slicebk-actions,
+	.slicebk-tiles {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.slicebk-health__head {
+		flex-wrap: wrap;
+	}
+
+	.slicebk-home-details.button {
+		margin-inline-start: 0;
+	}
+}
+
 /* Job result notice and confirmations ----------------------------------- */
 
 .slicebk-notice {

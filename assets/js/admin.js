@@ -270,7 +270,7 @@
 
 	function activateTab(name, focus) {
 		if (!tabs.some(function (t) { return t.dataset.tab === name; })) {
-			name = 'export';
+			name = 'home';
 		}
 		tabs.forEach(function (tab) {
 			var selected = tab.dataset.tab === name;
@@ -294,6 +294,9 @@
 	function onTabShown(name) {
 		var first = !state.loadedTabs[name];
 		state.loadedTabs[name] = true;
+		if (name === 'home') {
+			loadHomeStorage();
+		}
 		if (name === 'export' && first) {
 			loadEstimate();
 		}
@@ -335,11 +338,32 @@
 			if (target) {
 				target.scrollIntoView({ behavior: 'smooth', block: 'start' });
 			}
+			var focusId = go.getAttribute('data-go-focus');
+			var control = focusId ? document.getElementById(focusId) : null;
+			if (control) {
+				control.scrollIntoView({ block: 'center' });
+				control.focus();
+			}
 		}
 	});
 
+	/* Home: only the list of backups on this server. Cloud storage is not contacted from Home. */
+	function loadHomeStorage() {
+		var out = $('#slicebk-home-storage');
+		if (!out) {
+			return;
+		}
+		request('slice_backup_list').then(function (data) {
+			var count = (data.bundles || []).length;
+			/* translators: 1: total size, 2: number of backups. */
+			out.textContent = sprintf(_n('%1$s (%2$d backup)', '%1$s (%2$d backups)', count, D), count ? data.totalSize : '0 B', count);
+		}).catch(function (error) {
+			out.textContent = sprintf(__('Could not read the backup folder: %s', D), error.message);
+		});
+	}
+
 	/* ------------------------------------------------------------------ */
-	/* Jobs                                                                */
+	/* Jobs                                                               */
 	/* ------------------------------------------------------------------ */
 
 	var jobTitles = {
@@ -802,12 +826,26 @@
 			download.href = bundleUrl;
 		}
 		card.hidden = false;
+		updateHomeAfterBackup();
 		activateTab('export');
 		card.focus();
 		toast(res.localDeleted ? __('Backup uploaded to cloud storage; the server copy was removed.', D) : __('Backup created.', D));
 		if (res.deletedOldBundles && res.deletedOldBundles.length) {
 			toast(sprintf(_n('%d older backup was removed by the retention rules.', '%d older backups were removed by the retention rules.', res.deletedOldBundles.length, D), res.deletedOldBundles.length), 'info');
 		}
+	}
+
+	/* The Home status was built when the page loaded, so bring it up to date after a backup. */
+	function updateHomeAfterBackup() {
+		var last = $('#slicebk-home-last');
+		if (!last) {
+			return;
+		}
+		last.textContent = '';
+		last.appendChild(el('span', { className: 'slicebk-badge slicebk-badge--ok', text: __('OK', D) }));
+		last.appendChild(el('p', { className: 'slicebk-tile__value', text: __('Just now', D) }));
+		$('#slicebk-home-headline').textContent = __('A new backup was created', D);
+		$('#slicebk-home-summary').textContent = __('Reload this page to update the full status.', D);
 	}
 
 	if (exportForm) {
@@ -2687,6 +2725,6 @@
 	/* Start                                                               */
 	/* ------------------------------------------------------------------ */
 
-	activateTab((window.location.hash || '#export').slice(1));
+	activateTab((window.location.hash || '#home').slice(1));
 	Jobs.resume();
 }());
