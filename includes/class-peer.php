@@ -280,6 +280,7 @@ final class Peer {
                 'reject_unsafe_urls' => !self::allowInsecure(),
                 'timeout'     => $timeout,
                 'redirection' => 0,
+                'limit_response_size' => 33554432, // More than any answer of the other site, a piece of a bundle included.
                 'headers'     => $headers,
                 'body'        => $body,
                 'sslverify'   => (bool) apply_filters('slice_backup_peer_sslverify', true),

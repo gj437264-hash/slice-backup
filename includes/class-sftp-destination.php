@@ -376,6 +376,9 @@ final class SftpDestination implements Destination {
                     return $sftp->filesize($remote);
                 }
             );
+            if (is_numeric($size) && (float) $size <= 0) {
+                throw new \RuntimeException(esc_html__('The storage service did not tell the size of the file, or the file is empty.', 'slice-backup'));
+            }
             if (!is_numeric($size)) {
                 /* translators: %s: file name. */
                 throw new \RuntimeException(esc_html(sprintf(__('%s was not found on the SFTP server.', 'slice-backup'), $filename)));

@@ -22,6 +22,9 @@ final class S3Client {
     /** Seconds one listing may take before it stops with an error (each page can be 1000 keys). */
     private const LIST_TIME_BUDGET = 30.0;
 
+    /** Largest answer that is read, other than a requested piece of a bundle. */
+    private const MAX_ANSWER = 33554432;
+
     /** @var string e.g. https://s3.us-east-1.amazonaws.com */
     private $endpoint;
     /** @var string */
@@ -54,7 +57,7 @@ final class S3Client {
      * @return array{code: int, body: string, headers: array<string, string>}
      * @throws \RuntimeException On network errors.
      */
-    public function request(string $method, string $key, array $query = array(), string $body = '', array $headers = array(), int $timeout = 120): array {
+    public function request(string $method, string $key, array $query = array(), string $body = '', array $headers = array(), int $timeout = 120, int $maxAnswer = self::MAX_ANSWER): array {
         $signed = $this->sign($method, $key, $query, $body, $headers);
 
         $response = wp_remote_request(
@@ -65,6 +68,7 @@ final class S3Client {
                 'body'        => $body,
                 'timeout'     => $timeout,
                 'redirection' => 0,
+                'limit_response_size' => $maxAnswer,
             )
         );
         if (is_wp_error($response)) {
@@ -237,10 +241,10 @@ final class S3Client {
         $items   = array();
         $marker  = '';
         $started = microtime(true);
-        for ($page = 0; $page < 100; $page++) {
+        for ($page = 0; true; $page++) {
             // A very large bucket must not hold one request open for ever: stop with a clear
             // message instead of returning a listing that is silently incomplete.
-            if ($page > 0 && microtime(true) - $started > self::LIST_TIME_BUDGET) {
+            if ($page >= 100 || ($page > 0 && microtime(true) - $started > self::LIST_TIME_BUDGET)) {
                 throw new \RuntimeException(esc_html__('The storage listing is too large to read in one go. Use a more specific folder (prefix) for the backups, or remove old objects from the bucket.', 'slice-backup'));
             }
             $query = array('prefix' => $prefix, 'max-keys' => '1000');
@@ -280,14 +284,19 @@ final class S3Client {
             return null;
         }
         self::expectOk($response);
-        return (float) ($response['headers']['content-length'] ?? 0);
+        $size = $response['headers']['content-length'] ?? '';
+        if (!is_numeric($size) || (float) $size <= 0) {
+            // Taken as 0, an empty file would be stored as the finished download.
+            throw new \RuntimeException(esc_html__('The storage service did not tell the size of the file, or the file is empty.', 'slice-backup'));
+        }
+        return (float) $size;
     }
 
     /**
      * Downloads bytes [$start, $end] of an object.
      */
     public function getRange(string $key, float $start, float $end): string {
-        $response = $this->request('GET', $key, array(), '', array('range' => sprintf('bytes=%.0f-%.0f', $start, $end)), 180);
+        $response = $this->request('GET', $key, array(), '', array('range' => sprintf('bytes=%.0f-%.0f', $start, $end)), 180, (int) ($end - $start) + 2); // One byte more than asked for: too much is noticed, not cut off.
         self::expectOk($response);
         return $response['body'];
     }

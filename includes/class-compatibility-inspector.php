@@ -41,6 +41,9 @@ class CompatibilityInspector {
     /** @var float */
     private $deadline = 0.0;
 
+    /** @var bool Whether the last scan stopped before it saw every file. */
+    private $incomplete = false;
+
     /**
      * Receives (level, message, context, followUp) for every action this class takes.
      *
@@ -580,7 +583,11 @@ class CompatibilityInspector {
         }
 
         if (version_compare($targetPhp, '8.0.0', '>=')) {
-            $finding = $this->scanDirectory($dir);
+            $this->incomplete = false;
+            $finding          = $this->scanDirectory($dir);
+            if ($this->incomplete) {
+                $item['issue'] = __('No problems found in the part that was checked. It has too much code to check all of it.', 'slice-backup');
+            }
             if ($finding !== null) {
                 $item['status']         = $finding['severity'] === 'fatal' ? 'conflict' : 'warning';
                 $item['issue']          = $finding['issue'];
@@ -629,6 +636,7 @@ class CompatibilityInspector {
 
             foreach ($iterator as $file) {
                 if (microtime(true) > $this->deadline || $files >= self::MAX_FILES_PER_PACKAGE) {
+                    $this->incomplete = true;
                     break;
                 }
                 if (!$file->isFile() || strtolower($file->getExtension()) !== 'php' || $file->getSize() > self::MAX_FILE_BYTES) {
@@ -649,6 +657,7 @@ class CompatibilityInspector {
                 }
             }
         } catch (\Throwable $e) {
+            $this->incomplete = true;
             return $warn;
         }
 

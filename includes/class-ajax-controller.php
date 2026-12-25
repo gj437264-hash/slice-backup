@@ -776,7 +776,8 @@ final class AjaxController {
                 self::post('op'),
                 array(
                     'host'              => self::post('host'),
-                    'prefix'            => self::post('prefix'),
+                    // As typed: sanitize_text_field() would remove %xx codes and so widen the rule. Redirects::normalizePrefix() checks it.
+                    'prefix'            => isset($_POST['prefix']) && is_scalar($_POST['prefix']) ? trim((string) wp_unslash($_POST['prefix'])) : '', // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Nonce checked in guard(); only a fixed set of characters is accepted.
                     'id'                => self::post('id'),
                     'active'            => self::post('active'),
                     'include_suggested' => self::post('include_suggested'),

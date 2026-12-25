@@ -200,7 +200,7 @@ final class UrlInventory {
             return;
         }
         $line = wp_json_encode($record, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        if (!is_string($line) || fwrite($handle, $line . "\n") === false) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+        if (!is_string($line) || fwrite($handle, $line . "\n") !== strlen($line) + 1) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
             throw new \RuntimeException(esc_html__('Writing the URL list failed. The disk may be full.', 'slice-backup'));
         }
         $state['count']++;

@@ -98,7 +98,10 @@ final class Crypto {
                 )
             );
 
-            file_put_contents($target, self::MAGIC . pack('N', strlen($header)) . $header); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+            $start = self::MAGIC . pack('N', strlen($header)) . $header;
+            if (file_put_contents($target, $start) !== strlen($start)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+                throw new \RuntimeException(esc_html__('Writing the encrypted bundle failed. The disk may be full.', 'slice-backup'));
+            }
             $state = array('header' => $header, 'offset' => 0.0, 'index' => 0);
         }
 
@@ -130,7 +133,7 @@ final class Crypto {
             if ($ct === false) {
                 throw new \RuntimeException(esc_html__('Encryption failed.', 'slice-backup'));
             }
-            if (fwrite($out, pack('N', strlen($ct)) . $ct . $tag) === false) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+            if (fwrite($out, pack('N', strlen($ct)) . $ct . $tag) !== strlen($ct) + 4 + strlen($tag)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
                 throw new \RuntimeException(esc_html__('Writing the encrypted bundle failed. The disk may be full.', 'slice-backup'));
             }
             $state['index'] = $index + 1;
@@ -204,7 +207,9 @@ final class Crypto {
                             : __('The encrypted bundle is damaged or was modified.', 'slice-backup'))
                     );
                 }
-                fwrite($out, $plain); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+                if (fwrite($out, $plain) !== strlen($plain)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+                    throw new \RuntimeException(esc_html__('Writing the decrypted bundle failed. The disk may be full.', 'slice-backup'));
+                }
                 $state['offset'] = $next;
                 $state['index']  = $index + 1;
                 if ($final) {

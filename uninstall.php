@@ -117,6 +117,26 @@ foreach (array_unique($slice_backup_roots) as $slice_backup_root) {
         }
     }
 
+    // Tables of a restore that never finished: only those its own job file names (another site can share the database).
+    foreach ($slice_backup_dirs as $slice_backup_dir) {
+        if (!is_dir($slice_backup_dir . '/jobs')) {
+            continue;
+        }
+        foreach ((array) $slice_backup_fs->dirlist($slice_backup_dir . '/jobs', true, false) as $slice_backup_name => $slice_backup_entry) {
+            $slice_backup_state  = $slice_backup_dir . '/jobs/' . $slice_backup_name . '/state.json';
+            $slice_backup_state  = 'd' === $slice_backup_entry['type'] && is_file($slice_backup_state) ? json_decode((string) $slice_backup_fs->get_contents($slice_backup_state), true) : null;
+            $slice_backup_prefix = is_array($slice_backup_state) && is_string($slice_backup_state['data']['stagePrefix'] ?? null) ? $slice_backup_state['data']['stagePrefix'] : '';
+            if (1 !== preg_match('/^slbks[a-z0-9]{3}_$/D', $slice_backup_prefix)) {
+                continue;
+            }
+            $wpdb->query('SET FOREIGN_KEY_CHECKS = 0'); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            foreach ((array) $wpdb->get_col($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($slice_backup_prefix) . '%')) as $slice_backup_table) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+                $wpdb->query($wpdb->prepare('DROP TABLE IF EXISTS %i', $slice_backup_table)); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
+            }
+            $wpdb->query('SET FOREIGN_KEY_CHECKS = 1'); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+        }
+    }
+
     foreach ($slice_backup_dirs as $slice_backup_dir) {
         // Remove everything except finished bundles (and the storage folder itself in the top folder).
         foreach ((array) $slice_backup_fs->dirlist($slice_backup_dir, true, false) as $slice_backup_name => $slice_backup_entry) {

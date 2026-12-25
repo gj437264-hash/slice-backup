@@ -71,7 +71,11 @@ final class Redirects {
         if ($prefix[0] !== '/') {
             $prefix = '/' . $prefix;
         }
-        $prefix = rtrim($prefix, '/');
+        // Letters outside ASCII as a browser sends them, and one spelling for the codes.
+        $prefix = (string) preg_replace_callback('/[\x80-\xff]/', static function (array $m): string {
+            return rawurlencode($m[0]);
+        }, $prefix);
+        $prefix = self::sameCase(rtrim($prefix, '/'));
         if (strlen($prefix) > self::MAX_PREFIX || strpos($prefix, '//') !== false || strpos($prefix, '..') !== false) {
             return null;
         }
@@ -79,6 +83,15 @@ final class Redirects {
             return null;
         }
         return $prefix;
+    }
+
+    /**
+     * %xx codes in capital letters: %d0 and %D0 mean the same. The length does not change.
+     */
+    public static function sameCase(string $path): string {
+        return (string) preg_replace_callback('/%[0-9a-f]{2}/i', static function (array $m): string {
+            return strtoupper($m[0]);
+        }, $path);
     }
 
     /**
@@ -109,6 +122,8 @@ final class Redirects {
         if ($prefix === '') {
             return true;
         }
+        $path   = self::sameCase($path);
+        $prefix = self::sameCase($prefix);
         return $path === $prefix || strpos($path, $prefix . '/') === 0;
     }
 
@@ -184,9 +199,16 @@ final class Redirects {
      * @param array<string, string> $map
      */
     public static function lookupPath(array $map, string $relative): ?string {
-        foreach (array($relative, rtrim($relative, '/') . '/', rtrim($relative, '/')) as $key) {
-            if ($key !== '' && isset($map[$key]) && is_string($map[$key])) {
-                return $map[$key];
+        // WordPress writes the codes of a non-Latin slug in small letters, browsers in capitals.
+        $capital = self::sameCase($relative);
+        $small   = (string) preg_replace_callback('/%[0-9A-F]{2}/', static function (array $m): string {
+            return strtolower($m[0]);
+        }, $capital);
+        foreach (array_unique(array($relative, $small, $capital)) as $form) {
+            foreach (array($form, rtrim($form, '/') . '/', rtrim($form, '/')) as $key) {
+                if ($key !== '' && isset($map[$key]) && is_string($map[$key])) {
+                    return $map[$key];
+                }
             }
         }
         return null;
@@ -482,6 +504,14 @@ final class Redirects {
         $rules     = array_filter(self::cleanRules($data), static function (array $rule): bool {
             return $rule['active'];
         });
+        if ($rules !== array()) {
+            // Checked again: the site's own address can have changed since a rule was added, and the rule would loop now.
+            $current  = self::currentHost();
+            $homeNow  = self::homePath();
+            $rules    = array_filter($rules, static function (array $rule) use ($current, $homeNow): bool {
+                return self::validateRule($rule['host'], $rule['prefix'], $current, $homeNow)['error'] === '';
+            });
+        }
         $pathsOn   = !empty($data['paths_active']);
         if ($rules === array() && !$pathsOn) {
             return;

@@ -448,7 +448,7 @@ final class UrlCheck {
             ),
             JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
         );
-        if (!is_string($line) || fwrite($out, $line . "\n") === false) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+        if (!is_string($line) || fwrite($out, $line . "\n") !== strlen($line) + 1) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
             throw new \RuntimeException(esc_html__('Writing the address report failed. The disk may be full.', 'slice-backup'));
         }
         $state['rows']++;
@@ -532,7 +532,11 @@ final class UrlCheck {
                     break;
                 }
                 $copied += strlen($buffer);
-                fwrite($out, $buffer); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+                if (fwrite($out, $buffer) !== strlen($buffer)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+                    fclose($stream); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+                    fclose($out);    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+                    throw new \RuntimeException(esc_html__('Could not write a temporary file.', 'slice-backup'));
+                }
             }
             fclose($stream); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
             fclose($out);    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose

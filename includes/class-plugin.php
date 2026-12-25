@@ -72,15 +72,28 @@ final class Plugin {
      * Deactivation: stop scheduled events. Bundles and settings are kept.
      */
     public static function deactivate(): void {
-        $job = Job::active();
-        if ($job !== null && $job->type === 'restore') {
-            // A restore is replacing this site: ask it to stop safely rather than leaving it
-            // half-done. The user's deactivation stands; nothing here activates anything.
-            $job->requestCancel();
-            return;
+        self::clearEvents();
+        try {
+            $job = Job::active();
+            if ($job !== null && $job->type === 'restore') {
+                // A restore is replacing this site: end it safely rather than leaving it half-done, now,
+                // because nothing of this plugin runs any more afterwards. When another request is
+                // working on it, that one ends it at its next safe point. The user's deactivation
+                // stands; nothing here activates anything.
+                for ($i = 0; $i < 10 && !MigratorEngine::cancel($job); $i++) {
+                    usleep(500000);
+                }
+                self::clearEvents(); // Ending a restore plans this site's schedule again.
+                return;
+            }
+            Storage::releaseLock();
+            RestoreGuard::remove();
+        } catch (\Throwable $e) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch
+            // A backup folder that cannot be opened must not make it impossible to switch the plugin off.
         }
-        Storage::releaseLock();
-        RestoreGuard::remove();
+    }
+
+    private static function clearEvents(): void {
         wp_clear_scheduled_hook(Scheduler::HOOK);
         wp_unschedule_hook(MigratorEngine::TICK_HOOK);
         wp_clear_scheduled_hook(RestoreRollback::CLEANUP_HOOK);

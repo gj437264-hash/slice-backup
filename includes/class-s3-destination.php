@@ -20,6 +20,9 @@ final class S3Destination implements Destination {
     /** S3 requires at least 5 MiB for every part except the last. */
     public const PART_SIZE = 8388608;
 
+    /** Parts one upload is planned with; S3 allows 10,000. */
+    private const PLANNED_PARTS = 9000;
+
     /** @var S3Client */
     private $client;
     /** @var string */
@@ -101,64 +104,156 @@ final class S3Destination implements Destination {
     }
 
     /**
-     * Addresses that are never a storage server: cloud metadata services (169.254.0.0/16, fe80::/10),
-     * "this host" (0.0.0.0, ::) and the metadata names. Refused whatever the settings say.
+     * Addresses that are never a storage server: cloud metadata services (169.254.0.0/16, fe80::/10,
+     * 100.100.100.200, fd00:ec2::254), "this host" (0.0.0.0, ::) and the metadata names, also when a
+     * name leads to one of them. Refused whatever the settings say.
      */
     public static function hostIsForbidden(string $host): bool {
-        $ip = self::hostAddress($host);
-        if ($ip === '') {
-            $name = strtolower(trim($host, '[].'));
-            return $name === 'metadata.google.internal' || $name === 'metadata';
+        $name = self::plainName($host);
+        if ($name === 'metadata.google.internal' || $name === 'metadata') {
+            return true;
         }
+        foreach (self::addresses($host) as $ip) {
+            if (self::addressIsForbidden($ip)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static function addressIsForbidden(string $ip): bool {
         if (strpos($ip, ':') === false) {
             $long = ip2long($ip);
-            return $long !== false && ((($long >> 16) & 0xFFFF) === 0xA9FE || ($long >> 24) === 0); // 169.254/16 and 0/8
+            return $long !== false && ((($long >> 16) & 0xFFFF) === 0xA9FE || ($long >> 24) === 0 || $ip === '100.100.100.200'); // 169.254/16 and 0/8
         }
         $packed = inet_pton($ip);
         if ($packed === false) {
             return true;
         }
-        $mapped = strlen($packed) === 16 && substr($packed, 0, 12) === str_repeat("\0", 10) . "\xFF\xFF";
-        if ($mapped) {
-            return self::hostIsForbidden(implode('.', array_map('ord', str_split(substr($packed, 12)))));
+        $inner = self::innerAddress($packed);
+        if ($inner !== '') {
+            return self::addressIsForbidden($inner);
         }
-        return $packed === str_repeat("\0", 16) || (ord($packed[0]) === 0xFE && (ord($packed[1]) & 0xC0) === 0x80);
+        return $packed === str_repeat("\0", 16) || (ord($packed[0]) === 0xFE && (ord($packed[1]) & 0xC0) === 0x80) || $packed === inet_pton('fd00:ec2::254');
+    }
+
+    private static function addressIsPrivate(string $ip): bool {
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false || self::addressIsForbidden($ip)) {
+            return true;
+        }
+        if (strpos($ip, ':') === false) {
+            return ((ip2long($ip) >> 22) & 0x3FF) === ((100 << 2) | 1); // 100.64/10: shared by a provider's network.
+        }
+        $inner = self::innerAddress((string) inet_pton($ip));
+        return $inner !== '' && self::addressIsPrivate($inner);
+    }
+
+    /**
+     * The IPv4 address inside an IPv6 one that only stands for it (::ffff:1.2.3.4, the NAT64 prefix
+     * 64:ff9b::, 6to4 2002::, and the old ::1.2.3.4), or ''.
+     */
+    private static function innerAddress(string $packed): string {
+        if (strlen($packed) !== 16) {
+            return '';
+        }
+        $start = substr($packed, 0, 12);
+        if ($start === str_repeat("\0", 10) . "\xFF\xFF" || $start === "\x00\x64\xFF\x9B" . str_repeat("\0", 8)
+            || ($start === str_repeat("\0", 12) && substr($packed, 12, 3) !== "\0\0\0")) {
+            return implode('.', array_map('ord', str_split(substr($packed, 12))));
+        }
+        if (substr($packed, 0, 2) === "\x20\x02") {
+            return implode('.', array_map('ord', str_split(substr($packed, 2, 4))));
+        }
+        return '';
+    }
+
+    private static function plainName(string $host): string {
+        return strtolower(rtrim(trim($host, '[]'), '.'));
+    }
+
+    /**
+     * Every address a host stands for: the one it is written as, or what its name resolves to (once
+     * per host per request). Empty when the name does not resolve here; the request will say so.
+     *
+     * @return string[]
+     */
+    private static function addresses(string $host): array {
+        static $known = array();
+
+        $name = self::plainName($host);
+        if (isset($known[$name])) {
+            return $known[$name];
+        }
+        $ip = self::hostAddress($name);
+        if ($ip !== '') {
+            $list = array($ip);
+        } elseif ($name === '' || strpos($name, '.') === false) {
+            $list = array();
+        } else {
+            $list = (array) gethostbynamel($name);
+            if (function_exists('dns_get_record')) {
+                foreach ((array) @dns_get_record($name, DNS_AAAA) as $record) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Warns when there is no DNS server; the address check then uses the IPv4 answer.
+                    if (is_array($record) && isset($record['ipv6'])) {
+                        $list[] = (string) $record['ipv6'];
+                    }
+                }
+            }
+            $list = array_values(array_filter($list, static function ($address): bool {
+                return is_string($address) && filter_var($address, FILTER_VALIDATE_IP) !== false;
+            }));
+        }
+        $known[$name] = $list;
+        return $list;
     }
 
     /**
      * Loopback, private, reserved and local-looking hosts (a name is resolved once).
      */
     public static function hostIsPrivate(string $host): bool {
-        static $answers = array(); // One lookup per host per request: this runs every time the destination is built.
-        if (isset($answers[$host])) {
-            return $answers[$host];
+        $name = self::plainName($host);
+        if (self::hostAddress($name) === '' && ($name === 'localhost' || strpos($name, '.') === false || preg_match('/\.(?:localhost|local|internal|lan|home\.arpa|intranet|corp)$/', $name) === 1)) {
+            return true;
         }
-        $answers[$host] = self::lookupPrivate($host);
-        return $answers[$host];
-    }
-
-    private static function lookupPrivate(string $host): bool {
-        $ip = self::hostAddress($host);
-        if ($ip === '') {
-            $name = strtolower(trim($host, '[].'));
-            if ($name === 'localhost' || strpos($name, '.') === false || preg_match('/\.(?:localhost|local|internal|lan|home\.arpa|intranet|corp)$/', $name) === 1) {
+        foreach (self::addresses($host) as $ip) {
+            if (self::addressIsPrivate($ip)) {
                 return true;
             }
-            $resolved = gethostbyname($name);
-            if ($resolved === $name || filter_var($resolved, FILTER_VALIDATE_IP) === false) {
-                return false; // Does not resolve here; the request will say so.
-            }
-            $ip = $resolved;
         }
-        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false || self::hostIsForbidden($ip);
+        return false;
     }
 
     /**
-     * The IP address a host is written as, or '' for a name.
+     * The IP address a host is written as, or '' for a name. Also the short, octal and hexadecimal
+     * forms (127.1, 0251.0376.0251.0376, 0xa9fea9fe) that the system's own functions accept.
      */
     private static function hostAddress(string $host): string {
-        $host = trim($host, '[]');
-        return filter_var($host, FILTER_VALIDATE_IP) !== false ? $host : '';
+        $host = self::plainName($host);
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            return $host;
+        }
+        $parts = explode('.', $host);
+        if (count($parts) > 4) {
+            return '';
+        }
+        $numbers = array();
+        foreach ($parts as $part) {
+            if (preg_match('/^(?:0x[0-9a-f]{1,8}|0[0-7]{0,11}|[1-9][0-9]{0,9})$/', $part) !== 1) {
+                return '';
+            }
+            $numbers[] = (int) (strpos($part, '0x') === 0 ? hexdec($part) : ($part[0] === '0' ? octdec($part) : $part));
+        }
+        $last  = (int) array_pop($numbers);
+        $value = 0;
+        foreach ($numbers as $i => $number) {
+            if ($number > 255) {
+                return '';
+            }
+            $value += $number << (24 - 8 * $i);
+        }
+        if ($last >= 2 ** (32 - 8 * count($numbers))) {
+            return '';
+        }
+        return (string) long2ip($value + $last);
     }
 
     /**
@@ -228,7 +323,9 @@ final class S3Destination implements Destination {
         }
 
         if (empty($state['uploadId'])) {
-            $state = array('uploadId' => $this->client->createMultipart($key), 'key' => $key, 'offset' => 0.0, 'part' => 1, 'etags' => array());
+            // Larger parts for a very large bundle, in whole MB (some services want all parts equal).
+            $partSize = max((float) self::PART_SIZE, ceil($size / self::PLANNED_PARTS / MB_IN_BYTES) * MB_IN_BYTES);
+            $state    = array('uploadId' => $this->client->createMultipart($key), 'key' => $key, 'offset' => 0.0, 'part' => 1, 'etags' => array(), 'partSize' => $partSize);
         }
 
         $handle = fopen($path, 'rb'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
@@ -241,7 +338,10 @@ final class S3Destination implements Destination {
             while ((float) $state['offset'] < $size && ($first || microtime(true) < $deadline)) {
                 $first = false;
                 Crypto::seek($handle, (float) $state['offset']);
-                $body   = (string) fread($handle, self::PART_SIZE); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread
+                $body   = (string) stream_get_contents($handle, (int) ($state['partSize'] ?? self::PART_SIZE));
+                if ($body === '') {
+                    throw new \RuntimeException(esc_html__('Could not read the bundle for uploading.', 'slice-backup'));
+                }
                 $number = (int) $state['part'];
                 $id     = (string) $state['uploadId'];
                 $etag   = Cloud::withRetry(

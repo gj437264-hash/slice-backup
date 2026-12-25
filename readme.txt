@@ -43,7 +43,7 @@ Before restoring, Slice Backup checks whether the plugins and themes can run on 
 
 = Migration =
 
-Links to the old address are replaced across the database, including JSON-escaped, `http://` and `https://` forms, while serialized data stays valid. `unserialize()` is never called. Different database table prefixes are converted automatically.
+Links to the old address are replaced across the database, including `http://`, `https://` and scheme-less (`//`) forms, JSON-escaped ones and addresses inside other addresses, while serialized data stays valid. `unserialize()` is never called. Different database table prefixes are converted automatically.
 
 On Multisite, you can restore the entire network, or turn one site into a standalone WordPress installation.
 
@@ -144,7 +144,7 @@ When a restored backup carries its list of web addresses, Slice Backup compares 
 
 = Can Slice Backup save a backup before an update? =
 
-Yes, under Settings > Before updates (off by default). When WordPress is about to update a plugin, a theme or core, including automatic updates, Slice Backup first saves a small recovery point: the database plus only the plugin or theme folder that is about to be replaced (core updates save the database only). To roll one item back, restore that recovery point from the Restore tab and select the database and the plugin or theme. A recovery point is made inside the update request, so it is skipped for a folder over 100 MB, the database is left out above 150 MB (the files are still saved), and it takes at most about 25 seconds. It never stops an update, and it does not replace full or scheduled backups. The newest recovery points are kept (10 by default); other backups are never deleted by this.
+Yes, under Settings > Before updates (off by default). When WordPress is about to update a plugin, a theme or core, including automatic updates, Slice Backup first saves a small recovery point: the database plus only the plugin or theme folder that is about to be replaced (core updates save the database only). To roll one item back, restore that recovery point from the Restore tab and select the database and the plugin or theme. A recovery point is made inside the update request, so it is skipped for a folder over 100 MB, the database is left out above 150 MB (the files are still saved), and it takes at most about 25 seconds for all updates you start together (up to two minutes each for automatic updates and WP-CLI). It never stops an update, and it does not replace full or scheduled backups. The newest recovery points are kept (10 by default); other backups are never deleted by this.
 
 = What does "Verified" mean? =
 
@@ -244,6 +244,17 @@ Security release: storage endpoints, SFTP, the webhook and encrypted backups.
 * Fixed: for SFTP, "Test connection" used a folder starting with "/" as a full path, but backups left the "/" out. Both now use the folder as you type it. If you typed a full path before, your backups are in a folder of that name inside the login folder: check the folder under Settings and save it again.
 * The Home tab no longer says a copy is in cloud storage when backups are not uploaded, and it warns when the web server would hand out backups to anyone who has their address.
 * New: set `SLICE_BACKUP_DIR` in `wp-config.php` to keep backups in a folder outside the website.
+* Fixed: a restore that was cut off right after the database was switched over, and then ended, could leave the old plugins next to the new database without a way to undo it.
+* Address changes also cover addresses without a scheme (`//old.com`) and addresses written inside other addresses (`https%3A%2F%2Fold.com`). A new address that contains the old one (old.com to old.com/blog) is no longer applied twice in very large texts.
+* Restore, checks: a function name in backticks in a table definition, and an `.htaccess` line split with a backslash, no longer get past the checks. A plain file that replaced an encrypted backup in cloud storage is now also noticed when its name is not one of this site's.
+* Cloud storage: more spellings of internal addresses are recognised for a custom S3 endpoint; bundles over 78 GB can be uploaded to S3-compatible storage; a listing that is too long gives an error instead of a part of the list; downloads are checked for size, free space and a readable archive.
+* Uploading a bundle: a piece that is sent twice at the same time is stored once. A disk that fills up during encrypting, decrypting or uploading is noticed at once.
+* Scheduled backups stay at the chosen time of day when summer time begins or ends, and after a late run.
+* Recovery points before updates share one time limit when several plugins are updated together, so the site does not stay in maintenance mode for minutes.
+* The plugin can be deactivated when the backup folder cannot be opened, and a restore that is running is then ended safely. Deleting the plugin also removes the tables of a restore that never finished.
+* Redirects: a rule that would loop after the site's address changed is skipped, addresses with non-Latin letters are matched, and an old folder with %-codes is kept as typed.
+* Home tab: backups uploaded from another site, or without the database, no longer count as this site's last backup. Old cloud backups that could not be deleted are reported. The compatibility report says when a plugin was too large to check completely.
+* Page views of visitors no longer make the plugin write to or check the backup folder's protection files.
 * Fixed: starting "Undo this restore" again while it was still running could delete the original plugin or theme folders. Undo, deleting the safety copy and starting a job can no longer overlap.
 * Fixed: site-to-site transfer to a site with plain permalinks was refused as an invalid signature. Update the receiving site.
 * Fixed: a crafted translation file (.l10n.php) in a backup could carry PHP that ran, even when only Translations were restored. A translation file is now copied only when it is plain data. Plural translation files that WordPress writes, which were wrongly left out before, are restored.

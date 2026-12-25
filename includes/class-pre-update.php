@@ -37,11 +37,23 @@ final class PreUpdate {
     /** A plugin or theme folder with more files than this is not copied. */
     public const MAX_FOLDER_FILES = 20000;
 
-    /** Seconds one recovery point may take in a browser request (cron and WP-CLI get more). */
+    /** Seconds all recovery points of one browser request may take together. */
     private const BUDGET_INTERACTIVE = 25;
 
     /** Seconds one recovery point may take in cron or WP-CLI. */
     private const BUDGET_BACKGROUND = 120;
+
+    /** Seconds all recovery points of one cron or WP-CLI run may take together. */
+    private const TOTAL_BACKGROUND = 600;
+
+    /** With less time left than this, a recovery point is not started. */
+    private const MIN_SECONDS = 2;
+
+    /** @var float Seconds spent on recovery points in this request. */
+    private static $spent = 0.0;
+
+    /** @var bool Whether saving the database took too long, so it is not tried again in this request. */
+    private static $dbTooSlow = false;
 
     /** @var array<string, bool> Packages already handled in this request. */
     private static $handled = array();
@@ -171,8 +183,13 @@ final class PreUpdate {
             return;
         }
 
-        $withDb = !self::$dbSaved;
-        $notes  = '';
+        if (self::secondsLeft() < self::MIN_SECONDS) {
+            self::note('skipped', __('The time for recovery points in one run was used up by the updates before it.', 'slice-backup'), '', $label);
+            return;
+        }
+
+        $withDb = !self::$dbSaved && !self::$dbTooSlow;
+        $notes  = !self::$dbSaved && self::$dbTooSlow ? __('Saving the database took too long, so only the files were saved.', 'slice-backup') : '';
         if ($withDb && self::databaseBytes() > self::MAX_DB_BYTES) {
             $withDb = false;
             if ($folder === '') {
@@ -209,6 +226,9 @@ final class PreUpdate {
         $job = self::runWithinBudget($job);
         if ($job->status === 'running') {
             MigratorEngine::cancel($job);
+            if ($withDb) {
+                self::$dbTooSlow = true; // The next plugin would only wait for the same again.
+            }
             self::note('skipped', __('It took too long to make during the update, so it was cancelled.', 'slice-backup'), '', $label);
             return;
         }
@@ -226,15 +246,27 @@ final class PreUpdate {
     }
 
     private static function runWithinBudget(Job $job): Job {
-        $budget   = (wp_doing_cron() || (defined('WP_CLI') && WP_CLI)) ? self::BUDGET_BACKGROUND : self::BUDGET_INTERACTIVE;
-        $deadline = microtime(true) + $budget;
+        $start    = microtime(true);
+        $deadline = $start + self::secondsLeft();
         while ($job->status === 'running' && microtime(true) < $deadline) {
             $job = MigratorEngine::tick($job, min(10.0, max(2.0, $deadline - microtime(true))));
             if ($job->status === 'running') {
                 usleep(50000);
             }
         }
+        self::$spent += microtime(true) - $start;
         return $job;
+    }
+
+    /**
+     * Seconds the next recovery point may take. A bulk update has the site in maintenance mode while
+     * it waits, so the updates of one request share the time.
+     */
+    private static function secondsLeft(): float {
+        if (wp_doing_cron() || (defined('WP_CLI') && WP_CLI)) {
+            return min((float) self::BUDGET_BACKGROUND, self::TOTAL_BACKGROUND - self::$spent);
+        }
+        return self::BUDGET_INTERACTIVE - self::$spent;
     }
 
     /**

@@ -21,6 +21,7 @@ if (!defined('ABSPATH')) {
  */
 final class DropboxDestination implements Destination {
     private const CHUNK          = 8388608;
+    private const MAX_ANSWER     = 33554432; // Largest answer that is read, other than a requested piece of a bundle.
     private const API            = 'https://api.dropboxapi.com/2/';
     private const CONTENT        = 'https://content.dropboxapi.com/2/';
     private const TOKEN_URL      = 'https://api.dropboxapi.com/oauth2/token';
@@ -165,6 +166,7 @@ final class DropboxDestination implements Destination {
             self::API . $endpoint,
             array(
                 'timeout' => 60,
+                'limit_response_size' => self::MAX_ANSWER,
                 'headers' => array('Authorization' => 'Bearer ' . $token, 'Content-Type' => 'application/json'),
                 'body'    => $args === null ? 'null' : (string) wp_json_encode($args),
             )
@@ -193,6 +195,8 @@ final class DropboxDestination implements Destination {
             self::CONTENT . $endpoint,
             array(
                 'timeout' => 300,
+                // A piece of a bundle, and one byte more: too much is noticed, not cut off.
+                'limit_response_size' => $rawResult ? self::CHUNK + 1 : self::MAX_ANSWER,
                 'headers' => array_merge($base, $headers),
                 'body'    => $body,
             )
@@ -318,7 +322,7 @@ final class DropboxDestination implements Destination {
                 }
             }
             if (empty($page['has_more'])) {
-                break;
+                return $items;
             }
             $cursor = (string) $page['cursor'];
             $page   = $this->call(
@@ -327,7 +331,8 @@ final class DropboxDestination implements Destination {
                 }
             );
         }
-        return $items;
+        // Never a list that is silently incomplete.
+        throw new \RuntimeException(esc_html__('The Dropbox folder holds too many files to list. Use a folder of its own for the backups.', 'slice-backup'));
     }
 
     public function delete(string $filename): void {
@@ -462,7 +467,10 @@ final class DropboxDestination implements Destination {
                 throw new \RuntimeException(esc_html(sprintf(__('%s was not found in Dropbox.', 'slice-backup'), $filename)));
             }
             file_put_contents($target, ''); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
-            $state = array('size' => (float) ($meta['size'] ?? 0), 'offset' => 0.0);
+            if ((float) ($meta['size'] ?? 0) <= 0) {
+                throw new \RuntimeException(esc_html__('The storage service did not tell the size of the file, or the file is empty.', 'slice-backup'));
+            }
+            $state = array('size' => (float) $meta['size'], 'offset' => 0.0);
         }
 
         $first = true;

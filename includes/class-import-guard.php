@@ -316,6 +316,8 @@ final class ImportGuard {
             return true;
         }
         if ($lower === '.htaccess') {
+            // The server joins a line that ends in a backslash with the next one before it reads it.
+            $text = (string) preg_replace('/\\\\\r?\n/', '', $text);
             return preg_match('/^\s*(?:AddHandler|SetHandler|AddType|ForceType|AddOutputFilter|AddInputFilter|SetOutputFilter|SetInputFilter|RemoveHandler|RemoveType|Action|Script|ScriptAlias|php_value|php_flag|php_admin_value|php_admin_flag|auto_prepend_file|auto_append_file|Options\s[^\n]*\+?ExecCGI|SetEnvIf|PassEnv|ProxyPass|ProxyPassMatch|ProxyRemote|LoadModule)\b/im', $text) === 1
                 || preg_match('/\bRewrite(?:Rule|Cond)\b[^\n]*\[[^\]\n]*\b(?:T|H|P|proxy|type|handler)\b/i', $text) === 1;
         }
@@ -505,6 +507,9 @@ final class ImportGuard {
         return strpos($table, $stagePrefix) === 0;
     }
 
+    /** Functions with an effect outside the table; no table definition needs them. */
+    private const BLOCKED_FUNCTIONS = array('LOAD_FILE', 'SLEEP', 'BENCHMARK', 'GET_LOCK', 'RELEASE_LOCK', 'RELEASE_ALL_LOCKS', 'IS_FREE_LOCK', 'IS_USED_LOCK', 'MASTER_POS_WAIT', 'SOURCE_POS_WAIT', 'MASTER_GTID_WAIT', 'WAIT_FOR_EXECUTED_GTID_SET');
+
     /** Storage engines a restored table may use: ones that keep their own data. */
     private const ENGINES = array('INNODB', 'MYISAM', 'ARIA', 'MEMORY', 'HEAP', 'ARCHIVE', 'CSV', 'ROCKSDB', 'TOKUDB', 'NDB', 'NDBCLUSTER', 'MROONGA', 'COLUMNSTORE');
 
@@ -529,8 +534,20 @@ final class ImportGuard {
             return false;
         }
 
-        $last = count($tokens) - 1;
+        $last  = count($tokens) - 1;
+        $depth = 0;
+        $index = false; // Inside the definition of a key: only there can a quoted name be followed by "(10)", a prefix length.
         foreach ($tokens as $n => list($type, $value, $stretch)) {
+            if ($type === 'p' && ($value === '(' || $value === ')')) {
+                $depth += $value === '(' ? 1 : -1;
+            }
+            if ($depth === 1 && $type === 'p' && ($value === '(' || $value === ',')) {
+                $index = in_array($tokens[$n + 1][1] ?? '', array('PRIMARY', 'UNIQUE', 'KEY', 'INDEX', 'FULLTEXT', 'SPATIAL'), true) && ($tokens[$n + 1][0] ?? '') === 'w';
+            }
+            // A quoted name works as a function name too: `sleep`(5) runs like SLEEP(5) on some servers.
+            if ($type === 'i' && ($tokens[$n + 1][1] ?? '') === '(' && !$index && in_array(strtoupper(trim($value)), self::BLOCKED_FUNCTIONS, true)) {
+                return false;
+            }
             if ($type === 'p') {
                 if (($value === ';') !== ($n === $last)) {
                     return false; // One statement, ending where it should.
@@ -540,7 +557,8 @@ final class ImportGuard {
             if ($type !== 'w') {
                 continue;
             }
-            if (in_array($value, array('SELECT', 'UNION', 'CONNECTION', 'DIRECTORY', 'LOAD_FILE', 'SLEEP', 'BENCHMARK', 'GET_LOCK', 'RELEASE_LOCK', 'MASTER_POS_WAIT', 'OUTFILE', 'DUMPFILE'), true)
+            if (in_array($value, array('SELECT', 'UNION', 'CONNECTION', 'DIRECTORY', 'OUTFILE', 'DUMPFILE'), true)
+                || in_array($value, self::BLOCKED_FUNCTIONS, true)
                 || ($value === 'TABLE' && $n !== 1)) {
                 return false;
             }

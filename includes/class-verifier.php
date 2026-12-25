@@ -673,6 +673,7 @@ final class Verifier {
             'bundle' => sanitize_file_name((string) ($run['bundle'] ?? '')),
             'level'  => in_array((string) ($run['level'] ?? ''), array_merge(self::LEVELS, array('none')), true) ? (string) $run['level'] : 'none',
             'remote' => !empty($run['remote']),
+            'db'     => !array_key_exists('db', $run) || !empty($run['db']),
             'ok'     => !array_key_exists('ok', $run) || !empty($run['ok']),
             'error'  => substr(sanitize_text_field((string) ($run['error'] ?? '')), 0, 160),
         );

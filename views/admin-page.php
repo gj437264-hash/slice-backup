@@ -1338,7 +1338,7 @@ $slice_backup_problems = array_filter(
 
             <div class="slicebk-field">
                 <label class="slicebk-check"><input type="checkbox" name="enabled" value="1"<?php checked(!empty($slice_backup_pre['enabled'])); ?>> <span><strong><?php esc_html_e('Save a recovery point before updates', 'slice-backup'); ?></strong></span></label>
-                <small class="slicebk-field__help"><?php esc_html_e('This runs inside the update request, so it is kept small: it is skipped for a plugin or theme folder over 100 MB, and the database is left out when it is over 150 MB (the files are still saved). It takes at most about 25 seconds and never stops an update. It is not a replacement for full or scheduled backups. Core updates save the database only.', 'slice-backup'); ?></small>
+                <small class="slicebk-field__help"><?php esc_html_e('This runs inside the update request, so it is kept small: it is skipped for a plugin or theme folder over 100 MB, and the database is left out when it is over 150 MB (the files are still saved). It takes at most about 25 seconds for all updates you start together (up to two minutes each for automatic updates) and never stops an update. It is not a replacement for full or scheduled backups. Core updates save the database only.', 'slice-backup'); ?></small>
             </div>
 
             <label class="slicebk-field">

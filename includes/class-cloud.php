@@ -304,7 +304,7 @@ final class Cloud {
      * @throws \RuntimeException When the disk is full.
      */
     public static function appendChunk(string $target, string $data): void {
-        if (file_put_contents($target, $data, FILE_APPEND) === false) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+        if (file_put_contents($target, $data, FILE_APPEND) !== strlen($data)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
             throw new \RuntimeException(esc_html__('Could not save the downloaded data. The disk may be full.', 'slice-backup'));
         }
     }

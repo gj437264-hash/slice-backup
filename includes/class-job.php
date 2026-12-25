@@ -162,6 +162,19 @@ final class Job {
     }
 
     /**
+     * Whether a job is registered, without creating or changing anything (for every page view).
+     */
+    public static function isRegistered(): bool {
+        $dir = Storage::existingDir();
+        foreach ($dir !== '' && is_dir($dir . '/jobs') ? (array) scandir($dir . '/jobs') : array() as $entry) {
+            if (is_string($entry) && preg_match('/^active(?:-[a-z0-9]{16})?$/', $entry) === 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * The currently registered job, or null.
      */
     public static function active(): ?self {

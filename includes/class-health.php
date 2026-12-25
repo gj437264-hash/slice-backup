@@ -53,7 +53,7 @@ final class Health {
         $lastSuccess = 0;
         $lastBundle  = '';
         foreach ($runs as $run) {
-            if (!empty($run['ok']) && (string) ($run['bundle'] ?? '') !== '') {
+            if (!empty($run['ok']) && (string) ($run['bundle'] ?? '') !== '' && self::holdsDatabase((string) $run['bundle'], $run['db'] ?? null)) {
                 $lastSuccess = (int) ($run['time'] ?? 0);
                 $lastBundle  = (string) $run['bundle'];
                 break;
@@ -111,6 +111,7 @@ final class Health {
             'cloudUpload'    => (!empty($schedule['enabled']) && !empty($schedule['upload'])) || !empty($settings['cloud']['auto_upload']),
             'cloudCopy'      => $lastBundle !== '' && !empty($history[$lastBundle]['remote']),
             'exposed'        => SystemCheck::isExposed(),
+            'rotationError'  => (string) get_site_option(Retention::OPTION_ERROR, ''),
             'encrypted'      => substr($lastBundle, -8) === '.slicebk',
             'haveBackup'     => $lastSuccess > 0,
             'preUpdate'      => array(
@@ -124,6 +125,15 @@ final class Health {
                 'monthly' => (int) $schedule['keep_monthly'],
             ),
         );
+    }
+
+    /**
+     * Whether a backup holds the database: as noted when it was made, otherwise judged by its name.
+     *
+     * @param mixed $noted Null when it was not noted (earlier versions).
+     */
+    private static function holdsDatabase(string $name, $noted): bool {
+        return $noted !== null ? !empty($noted) : preg_match('/-media-\d{8}-\d{6}-/', $name) !== 1;
     }
 
     /**
@@ -141,6 +151,8 @@ final class Health {
         foreach ((array) scandir($dir) as $file) {
             if (!is_string($file) || !Storage::isBundleName($file) || PreUpdate::isRecoveryPoint($file) || !is_file($dir . '/' . $file)) {
                 continue;
+            }
+            if (!Storage::isOwnName($file) || !self::holdsDatabase($file, null)) { // Uploaded from another site, or files only: this site cannot be brought back with it.
             }
             $time = (int) filemtime($dir . '/' . $file);
             if ($time > $best['time']) {
@@ -182,7 +194,7 @@ final class Health {
 
         // 1. Last successful backup.
         if (empty($f['haveBackup'])) {
-            $row('last_backup', __('Last successful backup', 'slice-backup'), 'bad', __('No backup has been made yet.', 'slice-backup'));
+            $row('last_backup', __('Last successful backup', 'slice-backup'), 'bad', __('No backup of this site with its database has been made yet.', 'slice-backup'));
         } else {
             $age    = $now - (int) $f['lastSuccess'];
             $status = $age > $badAfter ? 'bad' : ($age > $warnAfter ? 'warn' : 'ok');
@@ -281,6 +293,10 @@ final class Health {
             )
             : __('Manual backups: all are kept.', 'slice-backup');
         $row('retention', __('Retention', 'slice-backup'), 'ok', trim($text . ' ' . $manual));
+
+        if ((string) ($f['rotationError'] ?? '') !== '') {
+            $row('rotation', __('Old cloud backups', 'slice-backup'), 'warn', trim(__('At the last run, not all old backups could be deleted from cloud storage.', 'slice-backup') . ' ' . (string) $f['rotationError']));
+        }
 
         // Recovery points before updates (only when turned on).
         $pre = isset($f['preUpdate']) && is_array($f['preUpdate']) ? $f['preUpdate'] : array();

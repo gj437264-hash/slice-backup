@@ -654,20 +654,13 @@ final class Storage {
             return array('complete' => false, 'expected' => $current);
         }
 
-        if ($tmpFile !== null) {
-            $in  = fopen($tmpFile, 'rb'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
-            $out = fopen($part, 'ab');    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
-            $ok  = $in && $out && stream_copy_to_stream($in, $out) !== false;
-            if ($in) {
-                fclose($in); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
-            }
-            if ($out) {
-                fclose($out); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
-            }
-        } else {
-            $ok = file_put_contents($part, $data, FILE_APPEND) !== false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+        $stored = self::appendPiece($part, $current, $tmpFile, $data);
+        if ($stored === null) {
+            // The same piece arrived twice at once (a retry): the other request is storing it.
+            clearstatcache(true, $part);
+            return array('complete' => false, 'expected' => is_file($part) ? self::filesize($part) : 0.0);
         }
-        if (!$ok) {
+        if (!$stored) {
             throw new \RuntimeException(esc_html__('Could not write the uploaded data. Check free disk space.', 'slice-backup'));
         }
 
@@ -724,6 +717,70 @@ final class Storage {
         $data = (string) fread($handle, max(1, min($length, 16777216))); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread
         fclose($handle); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
         return $data;
+    }
+
+    /**
+     * Adds one piece to an upload, if the file still has the size $expected once this request alone
+     * may write to it. A piece that could be stored only partly (disk full) is taken back.
+     *
+     * @return bool|null Whether it was stored; null when another request was faster.
+     */
+    private static function appendPiece(string $part, float $expected, ?string $tmpFile, string $data): ?bool {
+        $out = fopen($part, 'cb'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+        if (!$out) {
+            return false;
+        }
+        try {
+            if (!flock($out, LOCK_EX)) {
+                return false;
+            }
+            clearstatcache(true, $part);
+            if (abs(self::filesize($part) - $expected) > 0.5) {
+                return null;
+            }
+            fseek($out, 0, SEEK_END);
+            if ($tmpFile !== null) {
+                $in = fopen($tmpFile, 'rb'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+                $ok = false;
+                if ($in) {
+                    $ok = (float) stream_copy_to_stream($in, $out) === (float) filesize($tmpFile);
+                    fclose($in); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+                }
+            } else {
+                $ok = fwrite($out, $data) === strlen($data); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+            }
+            $ok = fflush($out) && $ok;
+            if (!$ok && PHP_INT_SIZE >= 8) {
+                ftruncate($out, (int) $expected); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_ftruncate
+            }
+            return $ok;
+        } finally {
+            fclose($out); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Closing releases the lock.
+        }
+    }
+
+    /**
+     * The storage folder if there is one, or ''. Creates, marks and protects nothing, so it is cheap
+     * enough for every page view.
+     */
+    public static function existingDir(): string {
+        if (self::$dir !== null) {
+            return self::$dir;
+        }
+        foreach (array_unique(array(self::root(), self::defaultRoot())) as $root) {
+            if (!is_dir($root)) {
+                continue;
+            }
+            if (is_file($root . '/jobs/active')) {
+                return $root; // A job of an earlier version.
+            }
+            foreach ((array) scandir($root) as $entry) {
+                if (is_string($entry) && preg_match('/^[a-f0-9]{32}$/', $entry) === 1 && self::isMarkedVault($root, $entry)) {
+                    return $root . '/' . $entry;
+                }
+            }
+        }
+        return '';
     }
 
     /** Site option holding which of this site's own bundles were encrypted when they were made. */

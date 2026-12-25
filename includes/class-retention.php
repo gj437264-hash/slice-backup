@@ -17,6 +17,9 @@ if (!defined('ABSPATH')) {
  * Grandfather-father-son retention for scheduled backups.
  */
 final class Retention {
+    /** Option holding why old cloud backups could not be deleted at the last run. */
+    public const OPTION_ERROR = 'slice_backup_retention_error';
+
     /**
      * Picks which items to delete: keeps the newest item of each of the last $daily days,
      * $weekly ISO weeks and $monthly months.
@@ -111,6 +114,7 @@ final class Retention {
         $weekly   = max(0, (int) $schedule['keep_weekly']);
         $monthly  = max(0, (int) $schedule['keep_monthly']);
         $deleted  = array();
+        $error    = '';
         // The newest backup that passed verification is never rotated out.
         $verified = Verifier::newestVerified();
         $history  = Verifier::history();
@@ -168,12 +172,22 @@ final class Retention {
                     if ($name === $verified || $name === $verifiedRemote) {
                         continue;
                     }
-                    Cloud::delete($name);
-                    $deleted[] = 'cloud:' . $name;
+                    try {
+                        Cloud::delete($name);
+                        $deleted[] = 'cloud:' . $name;
+                    } catch (\Throwable $e) { // One that cannot be deleted must not keep the others.
+                        $error = $error !== '' ? $error : Plugin::errorText($e);
+                    }
                 }
             } catch (\Throwable $e) {
-                update_site_option('slice_backup_retention_error', Plugin::errorText($e));
+                $error = Plugin::errorText($e);
             }
+        }
+        // Shown in the health summary until a later run works.
+        if ($error !== '') {
+            update_site_option(self::OPTION_ERROR, substr($error, 0, 300));
+        } elseif (get_site_option(self::OPTION_ERROR, '') !== '') {
+            delete_site_option(self::OPTION_ERROR);
         }
 
         return $deleted;

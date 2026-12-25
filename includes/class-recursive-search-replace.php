@@ -46,8 +46,10 @@ class RecursiveSearchReplace {
     }
 
     /**
-     * Builds the replacement pairs for a URL move: the URL itself, its JSON-escaped form
-     * (used by the block editor and page builders), and the other http/https scheme.
+     * Builds the replacement pairs for a URL move: the URL itself, the other http/https scheme, the
+     * address without a scheme (//old.com), and of all of these the JSON-escaped form (used by the
+     * block editor and page builders). Also the address as it is written inside another address
+     * (https%3A%2F%2Fold.com).
      *
      * @return array<string, string>
      */
@@ -64,6 +66,23 @@ class RecursiveSearchReplace {
             $pairs['http://' . substr($oldUrl, 8)] = $newUrl;
         } elseif (strpos($oldUrl, 'http://') === 0) {
             $pairs['https://' . substr($oldUrl, 7)] = $newUrl;
+        }
+
+        foreach ($pairs as $from => $to) {
+            $encodedFrom = rawurlencode($from);
+            $encodedTo   = rawurlencode($to);
+            $pairs[$encodedFrom] = $encodedTo;
+            // Some software writes the codes in small letters.
+            $lower = static function (array $m): string {
+                return strtolower($m[0]);
+            };
+            $pairs[(string) preg_replace_callback('/%[0-9A-F]{2}/', $lower, $encodedFrom)] = (string) preg_replace_callback('/%[0-9A-F]{2}/', $lower, $encodedTo);
+        }
+
+        $oldPlain = (string) preg_replace('#^https?:#i', '', $oldUrl);
+        $newPlain = (string) preg_replace('#^https?:#i', '', $newUrl);
+        if (strpos($oldPlain, '//') === 0 && strpos($newPlain, '//') === 0) {
+            $pairs[$oldPlain] = $newPlain;
         }
 
         foreach ($pairs as $from => $to) {
@@ -176,9 +195,10 @@ class RecursiveSearchReplace {
         {
             // Every fragment is produced by $wpdb->prepare() with %i for identifiers.
             $likes = array();
+            $needles = self::shortestNeedles(array_keys($pairs));
             foreach ($columns as $col) {
-                foreach (array_keys($pairs) as $from) {
-                    $likes[] = $wpdb->prepare('%i LIKE %s', $col, '%' . $wpdb->esc_like((string) $from) . '%');
+                foreach ($needles as $from) {
+                    $likes[] = $wpdb->prepare('%i LIKE %s', $col, '%' . $wpdb->esc_like($from) . '%');
                 }
             }
             $match  = '(' . implode(' OR ', $likes) . ')';
@@ -290,6 +310,24 @@ class RecursiveSearchReplace {
     }
 
     /**
+     * The search texts that are enough to find every row: one that contains another is found by it.
+     *
+     * @param array<int, int|string> $needles
+     * @return string[]
+     */
+    private static function shortestNeedles(array $needles): array {
+        $needles = array_map('strval', $needles);
+        return array_values(array_filter($needles, static function (string $needle) use ($needles): bool {
+            foreach ($needles as $other) {
+                if ($other !== $needle && strpos($needle, $other) !== false) {
+                    return false;
+                }
+            }
+            return true;
+        }));
+    }
+
+    /**
      * A failed read must not be mistaken for "no more rows" (old addresses would stay behind).
      *
      * @throws \RuntimeException With the database error.
@@ -343,8 +381,8 @@ class RecursiveSearchReplace {
         $changed = null;
         foreach ($columns as $col) {
             $likes = array();
-            foreach (array_keys($pairs) as $from) {
-                $likes[] = $wpdb->prepare('%i LIKE %s', $col, '%' . $wpdb->esc_like((string) $from) . '%');
+            foreach (self::shortestNeedles(array_keys($pairs)) as $from) {
+                $likes[] = $wpdb->prepare('%i LIKE %s', $col, '%' . $wpdb->esc_like($from) . '%');
             }
             $sql = $wpdb->prepare('SELECT CHAR_LENGTH(%i) AS len, SUBSTRING(%i, 1, 16) AS head, ', $col, $col)
                 . $wpdb->prepare('SUBSTRING(%i, CHAR_LENGTH(%i), 1) AS tail, (', $col, $col) . implode(' OR ', $likes) . ') AS hit'
@@ -370,12 +408,22 @@ class RecursiveSearchReplace {
             }
 
             if ($length > self::LARGE_VALUE_CHARS && !$serialized && !$jsonSerialized) {
-                foreach ($pairs as $from => $to) {
-                    $result = $wpdb->query($wpdb->prepare('UPDATE %i SET %i = REPLACE(%i, %s, %s)', $table, $col, $col, (string) $from, (string) $to) . $byKey); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Assembled from prepared fragments above.
-                    DbUtil::releaseMemory();
-                    if ($result === false) {
-                        return false;
-                    }
+                // In one statement, and by way of marks: replacing one form after the other would find the
+                // old address again inside a new one that contains it (old.com to old.com/blog).
+                $value = $wpdb->prepare('%i', $col);
+                $mark  = '{slicebk-' . strtolower(wp_generate_password(20, false)) . '-';
+                $i     = 0;
+                foreach (array_keys($pairs) as $from) {
+                    $value = 'REPLACE(' . $value . $wpdb->prepare(', %s, %s)', (string) $from, $mark . (++$i) . '}');
+                }
+                $i = 0;
+                foreach ($pairs as $to) {
+                    $value = 'REPLACE(' . $value . $wpdb->prepare(', %s, %s)', $mark . (++$i) . '}', (string) $to);
+                }
+                $result = $wpdb->query($wpdb->prepare('UPDATE %i SET %i = ', $table, $col) . $value . $byKey); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Assembled from prepared fragments above.
+                DbUtil::releaseMemory();
+                if ($result === false) {
+                    return false;
                 }
                 $changed = true;
                 continue;
@@ -452,7 +500,10 @@ class RecursiveSearchReplace {
                     fclose($in); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
                     return false;
                 }
-                fwrite($in, $piece); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+                if (fwrite($in, $piece) !== strlen($piece)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+                    fclose($in); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+                    throw new \RuntimeException(esc_html__('Writing a temporary file failed. The disk may be full.', 'slice-backup'));
+                }
                 unset($piece);
             }
             fclose($in); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
@@ -484,7 +535,7 @@ class RecursiveSearchReplace {
                 $this->skippedSerialized++;
                 return null;
             }
-            fwrite($sink, $out . substr($value, $pos)); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+            self::writeAll($sink, $out . substr($value, $pos));
             unset($value, $out);
 
             $where = $wpdb->remove_placeholder_escape($byKey); // Sent directly, not through wpdb.
@@ -743,6 +794,18 @@ class RecursiveSearchReplace {
     }
 
     /**
+     * Writes all of $data. A full disk can also take only a part of it, which would leave a cut-off value.
+     *
+     * @param resource $handle
+     * @throws \RuntimeException When not everything was written.
+     */
+    private static function writeAll($handle, string $data): void {
+        if (fwrite($handle, $data) !== strlen($data)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+            throw new \RuntimeException(esc_html__('Writing a temporary file failed. The disk may be full.', 'slice-backup'));
+        }
+    }
+
+    /**
      * Rewrites a serialized value, recomputing every string length. Returns null on parse errors.
      *
      * @param array<string, string> $pairs
@@ -771,7 +834,7 @@ class RecursiveSearchReplace {
         }
         // Streaming mode: hand finished output to the file instead of growing a second copy.
         if ($this->sink !== null && strlen($out) >= MB_IN_BYTES) {
-            fwrite($this->sink, $out); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+            self::writeAll($this->sink, $out);
             $out = '';
         }
 

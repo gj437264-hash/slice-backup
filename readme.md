@@ -609,6 +609,7 @@ Summary only; the full text is in `changelog.txt`.
 - Fixed: foreign keys survive a restore and an undo; undo works when a table has been removed since; look-alike option names can no longer replace this site's settings.
 - Fixed: automatic clean-up only deletes this site's own scheduled backups and never the last good copy; interrupted SFTP and Dropbox uploads are finished or repeated correctly; SFTP folders starting with "/" are used as typed.
 - The Home tab reports honestly whether a copy is in the cloud and whether the web server exposes backups. New `SLICE_BACKUP_DIR` setting to keep backups outside the website.
+- Many smaller fixes: crash safety of the switch-over, more forms of the old address, stricter restore checks, cloud limits, schedule across summer time, shared time limit for recovery points, deactivation and uninstall, redirects.
 - Fixed: a repeated "Undo this restore" could delete plugin or theme folders, and site-to-site transfer failed with plain permalinks.
 - Security fixes for restores: translation files and database statements from a backup are checked strictly, serialized data inside JSON survives an address change, scheduled backups stay queued after a restore, and phpseclib is updated to 3.0.60.
 - Security hardening for the webhook address, SFTP confirmation, S3-compatible endpoints and encrypted backups.

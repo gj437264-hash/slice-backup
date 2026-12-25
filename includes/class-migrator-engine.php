@@ -962,7 +962,7 @@ class MigratorEngine {
      * time, so the site is never left half-restored.
      */
     public static function watchRestore(): void {
-        $job = Job::active();
+        $job = Job::isRegistered() ? Job::active() : null;
         if ($job === null || $job->type !== 'restore') {
             // A must-use plugin written by an older version is no longer needed.
             if (RestoreGuard::hasLegacyFile()) {
@@ -1029,6 +1029,7 @@ class MigratorEngine {
             return;
         }
         try {
+            self::finishInterruptedSwap($job);
             if (empty($job->data['swapped'])) {
                 self::discardStaging($job);
                 RestoreLog::add($job, RestoreLog::ACTION, __('The restore stopped before the site was switched over, so the live database, plugins and themes were left exactly as they were. The staging copies were deleted.', 'slice-backup'));
@@ -1613,7 +1614,11 @@ class MigratorEngine {
                     self::rewind($part, $state);
                     $state['offset'] = min((float) $state['offset'], Storage::filesize($part));
                 }
-                $done = Cloud::downloadStep((string) $job->data['name'], $part, $state, $deadline);
+                $fresh = empty($state);
+                $done  = Cloud::downloadStep((string) $job->data['name'], $part, $state, $deadline);
+                if ($fresh) {
+                    Storage::assertRoomFor((float) ($state['size'] ?? 0) - (float) ($state['offset'] ?? 0)); // The size is known now; one piece is stored already.
+                }
                 self::remember($part, $state);
                 $size = max(1.0, (float) ($state['size'] ?? 1));
                 self::setProgress($job, __('Downloading from cloud storage', 'slice-backup'), (float) $state['offset'] / $size, size_format((float) $state['offset'], 1) . ' / ' . size_format($size, 1));
@@ -2566,14 +2571,25 @@ class MigratorEngine {
             self::checkpoint($job, 'swap', $state);
         }
 
-        // The safety copy: what to put back on undo. Only meaningful if something with an
-        // "old" counterpart was actually replaced; a restore into an empty site has nothing
-        // to roll back, so no safety copy (and no undo option) is recorded for it.
+        self::recordSafetyCopy($job, $state);
+        $job->data['swapped'] = true;
+        self::setProgress($job, self::stepLabel('swap'), 1.0);
+        return true;
+    }
+
+    /**
+     * Saves what to put back on undo. Only meaningful if something with an "old" counterpart was
+     * actually replaced; a restore into an empty site has nothing to roll back, so no safety copy
+     * (and no undo option) is recorded for it.
+     *
+     * @param array<string, mixed> $state The swap step's state.
+     */
+    private static function recordSafetyCopy(Job $job, array $state): void {
         $folders = array();
         foreach ((array) $state['folders'] as $folder) {
             $folders[] = array('live' => $folder['live'], 'old' => !empty($folder['hadOld']) ? $folder['old'] : null);
         }
-        $hadTable  = !empty(array_filter((array) $state['tables'], static function ($t) {
+        $hadTable  = !empty(array_filter((array) ($state['tables'] ?? array()), static function ($t) {
             return $t['old'] !== null;
         }));
         $hadFolder = !empty(array_filter($folders, static function ($f) {
@@ -2592,9 +2608,36 @@ class MigratorEngine {
             ));
             RestoreLog::add($job, RestoreLog::INFO, 'Safety copy recorded: "Undo this restore" on the Restore tab (or wp slice-backup rollback) puts the previous database, plugins and themes back.');
         }
-        $job->data['swapped'] = true;
-        self::setProgress($job, self::stepLabel('swap'), 1.0);
-        return true;
+    }
+
+    /**
+     * For a restore that is ended while its switch-over was under way: when the server stopped right
+     * after the tables were switched, the job does not know it yet. Ending it as "nothing was changed"
+     * would put the old folders next to the new database, and there would be no way to undo it.
+     */
+    private static function finishInterruptedSwap(Job $job): void {
+        $state = (array) ($job->state['swap'] ?? array());
+        if (empty($state['pairs']) || !in_array((string) ($state['phase'] ?? ''), array('tables', 'record'), true)) {
+            return;
+        }
+        wp_cache_flush();
+        if (empty($job->data['swapped'])) {
+            if (DbUtil::tables((string) $job->data['stagePrefix']) !== array()) {
+                return; // Not switched: the staged tables are still there.
+            }
+            foreach ((array) $state['tables'] as $table) {
+                if (!DbUtil::tableExists((string) $table['live'])) {
+                    return;
+                }
+            }
+            $job->data['swapped']    = true;
+            $job->data['dbRestored'] = true;
+            self::settleConstraints($job, $state);
+        }
+        $record = RestoreRollback::load();
+        if ($record === null || ($record['job'] ?? '') !== $job->id) {
+            self::recordSafetyCopy($job, $state);
+        }
     }
 
     /**
@@ -2974,7 +3017,7 @@ class MigratorEngine {
                         );
                     }
                 }
-                Verifier::recordRun(array('origin' => $job->origin, 'bundle' => $name, 'level' => $verifyLevel, 'remote' => !empty($job->data['uploaded'])));
+                Verifier::recordRun(array('origin' => $job->origin, 'bundle' => $name, 'level' => $verifyLevel, 'remote' => !empty($job->data['uploaded']), 'db' => !empty($job->options['components']['db'])));
 
                 if ($verifyLevel === 'failed') {
                     // Nothing is rotated out for a backup that may not be usable.
@@ -3072,16 +3115,26 @@ class MigratorEngine {
             case 'download':
             case 'pull':
             case 'link_import':
+                // Checked under the name it has in the cloud account, before it can get another one.
+                $replaced = $job->type === 'download' && Storage::wasEncrypted((string) $job->data['name']) && !Crypto::isEncryptedFile((string) $job->data['part']);
                 if ($job->type === 'pull' || $job->type === 'link_import' || !Storage::isOwnName((string) $job->data['name'])) {
                     // The name came from the other site, the share link or the cloud account:
                     // keep it only as a label and store the bundle under an unguessable name
                     // of our own. (A bundle this site made already carries a random token.)
                     $job->data['name'] = wp_unique_filename(Storage::dir(), Storage::importName((string) $job->data['name']));
                 }
-                if ($job->type === 'download' && Storage::wasEncrypted((string) $job->data['name']) && !Crypto::isEncryptedFile((string) $job->data['part'])) {
+                if ($replaced) {
                     // The copy in the cloud account is not the encrypted file this site uploaded.
                     wp_delete_file((string) $job->data['part']);
                     throw new \RuntimeException(esc_html(Storage::downgradeMessage()));
+                }
+                if ($job->type === 'download' && !Crypto::isEncryptedFile((string) $job->data['part'])) {
+                    $zip = new \ZipArchive();
+                    if ($zip->open((string) $job->data['part'], \ZipArchive::CHECKCONS) !== true) {
+                        wp_delete_file((string) $job->data['part']);
+                        throw new \RuntimeException(esc_html__('The file in cloud storage is not a complete backup, so it was not kept. Try again, or use another backup.', 'slice-backup'));
+                    }
+                    $zip->close();
                 }
                 $final = Storage::dir() . '/' . $job->data['name'];
                 if (!@rename((string) $job->data['part'], $final)) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.rename_rename
