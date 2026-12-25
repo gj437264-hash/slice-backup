@@ -25,6 +25,7 @@ Security release: storage endpoints, SFTP, the webhook and encrypted backups.
 * Recovery points before updates share one time limit when several plugins are updated together, so the site does not stay in maintenance mode for minutes.
 * The plugin can be deactivated when the backup folder cannot be opened, and a restore that is running is then ended safely. Deleting the plugin also removes the tables of a restore that never finished.
 * Redirects: a rule that would loop after the site's address changed is skipped, addresses with non-Latin letters are matched, and an old folder with %-codes is kept as typed.
+* Redirects: "Test these redirects" no longer reports a correct redirect as "somewhere else" when the address has non-Latin letters.
 * Home tab: backups uploaded from another site, or without the database, no longer count as this site's last backup. Old cloud backups that could not be deleted are reported. The compatibility report says when a plugin was too large to check completely.
 * Page views of visitors no longer make the plugin write to or check the backup folder's protection files.
 * Fixed: starting "Undo this restore" again while it was still running could delete the original plugin or theme folders. Undo, deleting the safety copy and starting a job can no longer overlap.

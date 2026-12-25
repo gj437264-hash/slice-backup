@@ -143,7 +143,8 @@ final class RedirectTools {
             return 'error';
         }
         if (in_array($status, array(301, 302, 303, 307, 308), true)) {
-            if ($location !== $expected) {
+            // %e6 and %E6 are the same letter: WordPress stores one spelling and sends the other.
+            if (Redirects::sameCase($location) !== Redirects::sameCase($expected)) {
                 return 'different';
             }
             return $status === 301 || $status === 308 ? 'ok' : 'temporary';
@@ -165,7 +166,7 @@ final class RedirectTools {
             return 'notfound';
         }
         if ($status >= 300 && $status < 400) {
-            return $location === $original ? 'loop' : 'chain';
+            return Redirects::sameCase($location) === Redirects::sameCase($original) ? 'loop' : 'chain';
         }
         return 'other';
     }

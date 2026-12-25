@@ -617,6 +617,7 @@ Summary only; the full text is in `changelog.txt`.
 - A more detailed restore report; advanced options start closed.
 - New Home tab, step-by-step guides, a getting-started checklist and a Help tab.
 - Clearer confirmations before a restore or overwrite, and a better layout on phones.
+- Fixed: the redirect tester no longer reports a correct redirect with non-Latin letters as wrong.
 - New Migration tab for export, import and site-to-site transfer.
 - Scheduled backups show the next and last run in site time and your own time.
 - PHP 8.2 or newer is now required. S3 listing and retries are time limited. Added a security contact.
