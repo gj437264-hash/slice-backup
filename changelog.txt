@@ -2,6 +2,13 @@ Slice Backup changelog
 
 = 2.4.0 =
 Security release: storage endpoints, SFTP, the webhook and encrypted backups.
+* Fixed: starting "Undo this restore" again while it was still running could delete the original plugin or theme folders. Undo, deleting the safety copy and starting a job can no longer overlap.
+* Fixed: site-to-site transfer to a site with plain permalinks was refused as an invalid signature. Update the receiving site.
+* Fixed: a crafted translation file (.l10n.php) in a backup could carry PHP that ran, even when only Translations were restored. A translation file is now copied only when it is plain data. Plural translation files that WordPress writes, which were wrongly left out before, are restored.
+* Fixed: a crafted database file in a backup could read data from the live tables past the restore's checks. INSERT and UPDATE statements are now accepted only in the exact shape Slice Backup writes, and table definitions may not read other tables, hide parts in comments or use a storage engine that reaches outside the table.
+* Fixed: changing the site address could break serialized data stored inside JSON.
+* Fixed: restoring a database stopped scheduled backups until the schedule was saved again.
+* Updated the bundled phpseclib (used for SFTP) from 3.0.58 to 3.0.60, which fixes published security advisories.
 * Fixed: a backup made after a restore no longer includes the safety copy of the replaced plugins and themes, which could double or triple its size. Restoring an older backup that contains such copies now leaves them out.
 * The restore report now shows each part's result, the address change, what to check next and the step-by-step log, and the downloaded report starts with a plain-language summary. A finished restore is no longer logged as "running".
 * Advanced options on Back up and Restore start closed every time.

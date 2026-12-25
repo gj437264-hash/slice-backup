@@ -105,17 +105,50 @@ final class Job {
 
         wp_mkdir_p($job->workDir());
 
-        // Exclusive create: fails if another request registered a job at the same moment.
-        $handle = @fopen(self::activePointer(), 'x'); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_fopen
-        if (!$handle) {
+        try {
+            self::exclusive(static function () use ($job): void {
+                $job->save();
+                // Exclusive create: fails if another request registered a job at the same moment.
+                $handle = @fopen(self::activePointer(), 'x'); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+                if (!$handle) {
+                    throw new \RuntimeException(esc_html__('Another backup or restore is already running.', 'slice-backup'));
+                }
+                fwrite($handle, $job->id); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+                fclose($handle); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+            });
+        } catch (\RuntimeException $e) {
             Storage::removeDirectory($job->workDir());
-            throw new \RuntimeException(esc_html__('Another backup or restore is already running.', 'slice-backup'));
+            throw $e;
         }
-        fwrite($handle, $job->id); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
-        fclose($handle); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
-
-        $job->save();
         return $job;
+    }
+
+    /**
+     * Runs $work while holding the lock shared by starting a job and by undoing or deleting a
+     * restore's safety copy, so those never run at the same time. The lock is a file in the backup
+     * folder (not a database row: an undo swaps the database) and is released by the system if the
+     * request dies.
+     *
+     * @return mixed What $work returns.
+     * @throws \RuntimeException When another request holds the lock for more than a few seconds.
+     */
+    public static function exclusive(callable $work) {
+        $handle = fopen(self::root() . '/exclusive.lock', 'c'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+        if (!$handle) {
+            throw new \RuntimeException(esc_html__('Could not write to the backup folder.', 'slice-backup'));
+        }
+        try {
+            $until = microtime(true) + 5;
+            while (!flock($handle, LOCK_EX | LOCK_NB)) {
+                if (microtime(true) >= $until) {
+                    throw new \RuntimeException(esc_html__('A safety copy is being put back or deleted. Wait for it to finish, then try again.', 'slice-backup'));
+                }
+                usleep(100000);
+            }
+            return $work();
+        } finally {
+            fclose($handle); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Closing releases the lock.
+        }
     }
 
     /**
@@ -127,6 +160,9 @@ final class Job {
             return null;
         }
         $id  = trim((string) file_get_contents($pointer)); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+        if ($id === '' && time() - (int) filemtime($pointer) < 10) {
+            return null; // Another request is writing its job's id at this moment.
+        }
         $job = $id !== '' ? self::load($id) : null;
         if ($job === null || $job->status !== 'running') {
             wp_delete_file($pointer);

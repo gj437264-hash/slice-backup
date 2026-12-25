@@ -1206,6 +1206,17 @@ class MigratorEngine {
             );
         }
         wp_cache_flush();
+
+        // The restored database brought its own list of timed events. This site's backup schedule
+        // (kept with its settings) is queued again, or the source site's event is removed.
+        // On a network the schedule belongs to the main site, also when WP-CLI ran on another.
+        if (is_multisite()) {
+            switch_to_blog(get_main_site_id());
+            Scheduler::reschedule();
+            restore_current_blog();
+        } else {
+            Scheduler::reschedule();
+        }
     }
 
     /**

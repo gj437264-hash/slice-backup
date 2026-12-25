@@ -136,7 +136,7 @@ Yes, in limited cases, under Restore > Redirects after moving a site. A rule nam
 
 = What are the Basic and Advanced views? =
 
-The Back up and Restore tabs open in a simple Basic view: three backup types (everything, content and settings only, files only), upload or saved-backup restore, and a clear progress indicator. Encryption, cloud storage, sending to another site, choosing exactly which parts to include, restoring from cloud storage, a link or another site, and editing the site addresses are under "Advanced options" on each tab. Both views use the same backup and restore engine and send the same settings, so a backup made in Basic is as complete and restorable as one made in Advanced. Options saved under Settings (such as encrypting by default or copying to cloud storage) still apply in Basic, and Basic lists them before you start. Your choice of view is remembered in your browser only.
+The Back up and Restore tabs open in a simple Basic view: three backup types (everything, content and settings only, files only), upload or saved-backup restore, and a clear progress indicator. Encryption, cloud storage, sending to another site, choosing exactly which parts to include, restoring from cloud storage, a link or another site, and editing the site addresses are under "Advanced options" on each tab. Both views use the same backup and restore engine and send the same settings, so a backup made in Basic is as complete and restorable as one made in Advanced. Options saved under Settings (such as encrypting by default or copying to cloud storage) still apply in Basic, and Basic lists them before you start.
 
 = What is the "Address check" after a restore? =
 
@@ -184,7 +184,7 @@ Please do not open a public support topic for a security problem. Email gj437264
 
 Each external service below is contacted only after you configure or explicitly use it, with your own account, credentials, or a link you paste in. Slice Backup does not phone home and sends nothing to its own authors. No external service is contacted on a normal page load, on activation, or by a backup that is kept on the server.
 
-**Cloud storage (S3-compatible).** Used to store and retrieve your backup bundles in a bucket you own. Contacted only when you have configured cloud storage and you run a backup, a restore, "Test Connection", or a retention cleanup. What is sent at that time: the bundle's bytes (upload or download), and the request metadata needed to address and sign the call — bucket name, object key, your access key ID, the AWS Signature V4 headers, and the object listing/delete requests retention needs. The host contacted is the endpoint of the provider you selected, shown in the settings screen: `s3.{region}.amazonaws.com`, `{account}.r2.cloudflarestorage.com`, `storage.googleapis.com`, `s3.{region}.wasabisys.com`, `s3.{region}.backblazeb2.com`, `{region}.digitaloceanspaces.com`, or the custom endpoint you enter yourself.
+**Cloud storage (S3-compatible).** Used to store and retrieve your backup bundles in a bucket you own. Contacted only when you have configured cloud storage and you run a backup, a restore, "Test Connection", or a retention cleanup, or open the Backups or Restore tab, which lists the backups stored there. What is sent at that time: the bundle's bytes (upload or download), and the request metadata needed to address and sign the call — bucket name, object key, your access key ID, the AWS Signature V4 headers, and the object listing/delete requests retention needs. The host contacted is the endpoint of the provider you selected, shown in the settings screen: `s3.{region}.amazonaws.com`, `{account}.r2.cloudflarestorage.com`, `storage.googleapis.com`, `s3.{region}.wasabisys.com`, `s3.{region}.backblazeb2.com`, `{region}.digitaloceanspaces.com`, or the custom endpoint you enter yourself.
 
 * Amazon S3 — [Terms](https://aws.amazon.com/agreement/), [Privacy](https://aws.amazon.com/privacy/)
 * Cloudflare R2 — [Terms](https://www.cloudflare.com/service-specific-terms-application-services/), [Privacy](https://www.cloudflare.com/privacypolicy/)
@@ -213,7 +213,7 @@ Each external service below is contacted only after you configure or explicitly 
 
 Slice Backup bundles two libraries, both under the MIT license, which is GPL-compatible. Their unmodified source is included in the plugin, and each folder keeps the library's own license file.
 
-* phpseclib 3.0.58 (`vendor/phpseclib`, [source](https://github.com/phpseclib/phpseclib), MIT) — the SSH and SFTP implementation used by the SFTP destination. If another plugin has already loaded phpseclib 3, Slice Backup uses that copy instead of its own.
+* phpseclib 3.0.60 (`vendor/phpseclib`, [source](https://github.com/phpseclib/phpseclib), MIT) — the SSH and SFTP implementation used by the SFTP destination. If another plugin has already loaded phpseclib 3, Slice Backup uses that copy instead of its own.
 * paragonie/constant_time_encoding 2.8.2 (`vendor/constant_time_encoding`, [source](https://github.com/paragonie/constant_time_encoding), MIT) — required by phpseclib.
 
 Nothing else is bundled: everything WordPress already ships is used from WordPress.
@@ -228,6 +228,13 @@ Actions: `slice_backup_before_export`, `slice_backup_after_export`, `slice_backu
 
 = 2.4.0 =
 Security release: storage endpoints, SFTP, the webhook and encrypted backups.
+* Fixed: starting "Undo this restore" again while it was still running could delete the original plugin or theme folders. Undo, deleting the safety copy and starting a job can no longer overlap.
+* Fixed: site-to-site transfer to a site with plain permalinks was refused as an invalid signature. Update the receiving site.
+* Fixed: a crafted translation file (.l10n.php) in a backup could carry PHP that ran, even when only Translations were restored. A translation file is now copied only when it is plain data. Plural translation files that WordPress writes, which were wrongly left out before, are restored.
+* Fixed: a crafted database file in a backup could read data from the live tables past the restore's checks. INSERT and UPDATE statements are now accepted only in the exact shape Slice Backup writes, and table definitions may not read other tables, hide parts in comments or use a storage engine that reaches outside the table.
+* Fixed: changing the site address could break serialized data stored inside JSON.
+* Fixed: restoring a database stopped scheduled backups until the schedule was saved again.
+* Updated the bundled phpseclib (used for SFTP) from 3.0.58 to 3.0.60, which fixes published security advisories.
 * Fixed: a backup made after a restore no longer includes the safety copy of the replaced plugins and themes, which could double or triple its size. Restoring an older backup that contains such copies now leaves them out.
 * The restore report now shows each part's result, the address change, what to check next and the step-by-step log, and the downloaded report starts with a plain-language summary. A finished restore is no longer logged as "running".
 * Advanced options on Back up and Restore start closed every time.
@@ -310,7 +317,7 @@ Older versions are listed in changelog.txt, included with the plugin.
 == Upgrade Notice ==
 
 = 2.4.0 =
-Requires PHP 8.2 or newer. The webhook address is now hidden in Settings, a new SFTP server needs a first test before login, and a plain-http or private S3 endpoint needs a tick box. New Home tab.
+Security fixes for restoring backups. Requires PHP 8.2 or newer. The webhook address is now hidden in Settings, a new SFTP server needs a first test before login, and a plain-http or private S3 endpoint needs a tick box. New Home tab.
 
 = 2.3.0 =
 Security release: a restored bundle can no longer replace the plugin's own storage folder, smuggle PHP into media or translation folders, or run sub-queries in its database values. Update before restoring any bundle you did not make yourself.

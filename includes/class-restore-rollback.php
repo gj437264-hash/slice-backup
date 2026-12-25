@@ -163,6 +163,18 @@ final class RestoreRollback {
      */
     public static function cleanup(): void {
         try {
+            Job::exclusive(static function (): void {
+                self::cleanupLocked();
+            });
+        } catch (\RuntimeException $e) {
+            // An undo or a delete is running: look again later.
+            wp_clear_scheduled_hook(self::CLEANUP_HOOK);
+            wp_schedule_single_event(time() + HOUR_IN_SECONDS, self::CLEANUP_HOOK);
+        }
+    }
+
+    private static function cleanupLocked(): void {
+        try {
             $busy = Job::active() !== null;
         } catch (\Throwable $e) {
             $busy = false;
@@ -178,13 +190,14 @@ final class RestoreRollback {
             self::purgeStagingDirs($root);
         }
 
+        wp_cache_flush();
         $record = self::load();
         if ($record !== null && time() < (int) ($record['created'] ?? 0) + self::KEEP_SECONDS) {
             self::scheduleCleanup();
             return;
         }
         if ($record !== null) {
-            self::discard();
+            self::discardLocked();
         }
         // With no safety copy left, any safety-copy folder still on disk is an orphan.
         foreach ($roots as $root) {
@@ -403,6 +416,17 @@ final class RestoreRollback {
      * @throws \RuntimeException When there is nothing to undo or the swap fails.
      */
     public static function undo(): array {
+        return Job::exclusive(static fn(): array => self::undoLocked());
+    }
+
+    /**
+     * undo() once the lock is held.
+     *
+     * @return array{tables: int, folders: int}
+     */
+    private static function undoLocked(): array {
+        // Another request may have used the safety copy since this one read its options.
+        wp_cache_flush();
         $record = self::load();
         if ($record === null) {
             throw new \RuntimeException(esc_html__('There is no safety copy to go back to.', 'slice-backup'));
@@ -430,14 +454,22 @@ final class RestoreRollback {
 
         // Folders: the same, one folder at a time.
         $folders = 0;
-        foreach ((array) ($record['folders'] ?? array()) as $folder) {
+        foreach ((array) ($record['folders'] ?? array()) as $index => $folder) {
             $live = (string) $folder['live'];
             $away = dirname($live) . '/' . self::TRASH_DIR . '/' . basename($live);
-            if (file_exists($live)) {
-                self::move($live, $away);
+            // A folder whose kept original is gone (already put back, or removed by hand) is left
+            // as it is: there would be nothing to replace it with.
+            if (!empty($folder['old']) && !file_exists((string) $folder['old'])) {
+                continue;
             }
-            if (!empty($folder['old']) && file_exists((string) $folder['old'])) {
-                self::move((string) $folder['old'], $live);
+            // The restored folder is deleted only once the kept one is in its place: when a move
+            // fails, nothing is deleted and what is still to do stays on record for another try.
+            if (file_exists($live) && !self::move($live, $away)) {
+                self::keepForRetry($record, $index);
+            }
+            if (!empty($folder['old']) && !self::move((string) $folder['old'], $live)) {
+                self::move($away, $live);
+                self::keepForRetry($record, $index);
             }
             self::delete($away);
             $folders++;
@@ -450,11 +482,39 @@ final class RestoreRollback {
     }
 
     /**
+     * Ends an undo that could not move a folder. The tables are already back, so the record kept
+     * (in the database that is live now) lists only the folders from this one on.
+     *
+     * @param array<string, mixed> $record
+     * @throws \RuntimeException Always.
+     */
+    private static function keepForRetry(array $record, int $from): void {
+        $record['tables']  = array();
+        $record['folders'] = array_slice(array_values((array) $record['folders']), $from);
+        self::save($record);
+        throw new \RuntimeException(esc_html(sprintf(
+            /* translators: %s: folder name. */
+            __('The folder %s could not be put back, so nothing of it was deleted. Close anything that has its files open, check the folder permissions, then try "Undo this restore" again.', 'slice-backup'),
+            basename((string) $record['folders'][0]['live'])
+        )));
+    }
+
+    /**
      * Deletes the safety copy to free space.
      *
      * @return array{tables: int, folders: int}
      */
     public static function discard(): array {
+        return Job::exclusive(static fn(): array => self::discardLocked());
+    }
+
+    /**
+     * discard() once the lock is held.
+     *
+     * @return array{tables: int, folders: int}
+     */
+    private static function discardLocked(): array {
+        wp_cache_flush();
         $record = self::load();
         if ($record === null) {
             return array('tables' => 0, 'folders' => 0);

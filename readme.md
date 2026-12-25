@@ -479,7 +479,7 @@ Depending on your configuration, Slice Backup may send data to:
 
 Slice Backup includes the following third-party libraries:
 
-- [phpseclib](https://github.com/phpseclib/phpseclib) **3.0.58** — MIT License  
+- [phpseclib](https://github.com/phpseclib/phpseclib) **3.0.60** — MIT License  
   Used for SSH/SFTP functionality and located in `vendor/phpseclib`.
 
 - [paragonie/constant_time_encoding](https://github.com/paragonie/constant_time_encoding) **2.8.2** — MIT License  
@@ -499,7 +499,7 @@ Each external service below is contacted **only after you configure or explicitl
 
 Used to store and retrieve your backup bundles in a bucket you own, so backups exist outside your server.
 
-Only contacted when you configure cloud storage and run a backup, restore, "Test Connection", or retention-cleanup operation. At that time, the bundle's bytes (upload/download) and the request metadata needed to address and sign the call (bucket name, object key, your access key, standard S3 request headers) are sent to the endpoint you configured; nothing is sent otherwise.
+Only contacted when you configure cloud storage and run a backup, restore, "Test Connection", or retention-cleanup operation, or open the Backups or Restore tab, which lists the backups stored there. At that time, the bundle's bytes (upload/download) and the request metadata needed to address and sign the call (bucket name, object key, your access key, standard S3 request headers) are sent to the endpoint you configured; nothing is sent otherwise.
 
 Supported providers, with their own terms and privacy policy:
 
@@ -515,7 +515,7 @@ Supported providers, with their own terms and privacy policy:
 
 Used as a backup storage destination, and to fetch a bundle you paste a Dropbox share link to.
 
-Only contacted when you connect a Dropbox account as a destination, run a backup/restore/"Test Connection" against it, or paste a Dropbox share link to import. Slice Backup communicates with `api.dropboxapi.com` and `content.dropboxapi.com`, sending the bundle's bytes and an OAuth 2 access token for your own Dropbox app; storage operations are confined to that app's App folder.
+Only contacted when you connect a Dropbox account as a destination, run a backup/restore/"Test Connection" against it, or paste a Dropbox share link to import. Slice Backup communicates with `www.dropbox.com` (the authorisation page you open yourself), `api.dropboxapi.com` and `content.dropboxapi.com`, sending the bundle's bytes and an OAuth 2 access token for your own Dropbox app; storage operations are confined to that app's App folder.
 
 - [Dropbox Terms](https://www.dropbox.com/terms)
 - [Dropbox Privacy Policy](https://www.dropbox.com/privacy)
@@ -539,7 +539,7 @@ Slice Backup communicates with another WordPress site only when you create or en
 
 ### Webhooks
 
-Only contacted when you configure a webhook URL. After each scheduled backup, Slice Backup sends a JSON summary (success/failure, size, duration) to that URL via an HTTP POST. Since the URL is one you supply (for example your own Slack, Discord, or Zapier endpoint), review that destination's own terms and privacy policy.
+Only contacted when you configure a webhook URL. After each scheduled backup, Slice Backup sends a JSON summary to that URL via an HTTP POST: success or failure, your site's URL, the time, the bundle's file name and size, whether it was encrypted and uploaded, the job's identifier, and any error or warning text. Since the URL is one you supply (for example your own Slack, Discord, or Zapier endpoint), review that destination's own terms and privacy policy.
 
 ---
 
@@ -595,6 +595,8 @@ slice_backup_after_restore
 Summary only; the full text is in `changelog.txt`.
 
 ### 2.4.0
+- Fixed: a repeated "Undo this restore" could delete plugin or theme folders, and site-to-site transfer failed with plain permalinks.
+- Security fixes for restores: translation files and database statements from a backup are checked strictly, serialized data inside JSON survives an address change, scheduled backups stay queued after a restore, and phpseclib is updated to 3.0.60.
 - Security hardening for the webhook address, SFTP confirmation, S3-compatible endpoints and encrypted backups.
 - Fixed: backups no longer include the safety copy kept from an earlier restore.
 - A more detailed restore report; advanced options start closed.

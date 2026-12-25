@@ -312,6 +312,12 @@ class RecursiveSearchReplace {
     /** Values up to this many characters are replaced in PHP; longer ones are handled in pieces. */
     private const LARGE_VALUE_CHARS = 1048576;
 
+    /** A serialized text inside JSON; a pattern both PHP and the database understand. */
+    private const SERIALIZED_IN_JSON = 's:[0-9]+:(\\\\*"|\\\\+u0022)';
+
+    /** Largest JSON value holding serialized data that is rewritten in memory. */
+    private const MAX_JSON_CHARS = 8388608;
+
     /**
      * Replaces in one very large row without loading the whole row:
      *  - small columns are loaded one at a time and replaced in PHP as usual;
@@ -356,7 +362,18 @@ class RecursiveSearchReplace {
             $length     = (int) $info['len'];
             $serialized = (bool) preg_match('/^(?:[aOC]:\d+:|s:\d+:")/', (string) $info['head']) && in_array((string) $info['tail'], array(';', '}'), true);
 
-            if ($length > self::LARGE_VALUE_CHARS && !$serialized) {
+            $jsonSerialized = false;
+            if ($length > self::LARGE_VALUE_CHARS && !$serialized && preg_match('/^\s*[\[{"]/', (string) $info['head']) === 1) {
+                $jsonSerialized = (bool) $wpdb->get_var($wpdb->prepare('SELECT %i REGEXP %s FROM %i', $col, self::SERIALIZED_IN_JSON, $table) . $byKey); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Assembled from prepared fragments above.
+                DbUtil::releaseMemory();
+                if ($jsonSerialized && $length > self::MAX_JSON_CHARS) {
+                    // Too large to rewrite safely in memory: left unchanged and reported, not broken.
+                    $this->skippedSerialized++;
+                    continue;
+                }
+            }
+
+            if ($length > self::LARGE_VALUE_CHARS && !$serialized && !$jsonSerialized) {
                 foreach ($pairs as $from => $to) {
                     $result = $wpdb->query($wpdb->prepare('UPDATE %i SET %i = REPLACE(%i, %s, %s)', $table, $col, $col, (string) $from, (string) $to) . $byKey); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Assembled from prepared fragments above.
                     DbUtil::releaseMemory();
@@ -644,7 +661,89 @@ class RecursiveSearchReplace {
             return $result;
         }
 
+        if (self::isJsonHoldingSerialized($value)) {
+            return $this->replaceInJson($value, $pairs);
+        }
+
         return strtr($value, $pairs);
+    }
+
+    /**
+     * Whether a value is JSON with serialized PHP somewhere in its texts. A plain replacement there
+     * would change a text's length without changing the length the serialized data declares.
+     */
+    private static function isJsonHoldingSerialized(string $value): bool {
+        $first = substr(ltrim($value), 0, 1);
+        // The start of a serialized text: s:12: then a quote, as JSON writes it (\" or \u0022).
+        if (($first !== '{' && $first !== '[' && $first !== '"') || preg_match('/' . self::SERIALIZED_IN_JSON . '/', $value) !== 1) {
+            return false;
+        }
+        json_decode($value);
+        return json_last_error() === JSON_ERROR_NONE;
+    }
+
+    /**
+     * Replaces inside valid JSON one text at a time. Only a text that holds serialized data (or JSON
+     * that does) is decoded, rewritten and encoded again; everything else is replaced exactly as
+     * before, so the document keeps its formatting.
+     *
+     * @param array<string, string> $pairs
+     */
+    private function replaceInJson(string $json, array $pairs): string {
+        $out = '';
+        $len = strlen($json);
+        $pos = 0;
+        while ($pos < $len && ($quote = strpos($json, '"', $pos)) !== false) {
+            $end = $quote + 1;
+            while (true) {
+                $end += strcspn($json, "\\\"", $end);
+                if ($json[$end] !== '\\') {
+                    break;
+                }
+                $end += 2;
+            }
+            $out .= strtr(substr($json, $pos, $quote - $pos), $pairs)
+                . $this->replaceJsonText(substr($json, $quote, $end + 1 - $quote), $pairs);
+            $pos = $end + 1;
+        }
+        return $out . strtr((string) substr($json, $pos), $pairs);
+    }
+
+    /**
+     * One quoted JSON text, including its quotes.
+     *
+     * @param array<string, string> $pairs
+     */
+    private function replaceJsonText(string $raw, array $pairs): string {
+        $text = json_decode($raw);
+        if (!is_string($text) || (!is_serialized($text) && !self::isJsonHoldingSerialized($text))) {
+            return strtr($raw, $pairs);
+        }
+
+        $updated = $this->replaceString($text, $pairs);
+        if ($updated === $text) {
+            return $raw;
+        }
+
+        // Write it back the way it was written: escaped slashes, \u sequences and HTML-safe escapes.
+        $flags = 0;
+        if (strpos($raw, '\\/') === false) {
+            $flags |= JSON_UNESCAPED_SLASHES;
+        }
+        if (stripos($raw, '\\u') === false) {
+            $flags |= JSON_UNESCAPED_UNICODE;
+        }
+        foreach (array('\\u003c' => JSON_HEX_TAG, '\\u0026' => JSON_HEX_AMP, '\\u0027' => JSON_HEX_APOS, '\\u0022' => JSON_HEX_QUOT) as $escape => $flag) {
+            if (stripos($raw, $escape) !== false) {
+                $flags |= $flag;
+            }
+        }
+        $encoded = wp_json_encode($updated, $flags);
+        if (!is_string($encoded)) {
+            $this->skippedSerialized++;
+            return $raw;
+        }
+        return $encoded;
     }
 
     /**

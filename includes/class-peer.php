@@ -127,8 +127,13 @@ final class Peer {
             return $deny(__('Invalid request.', 'slice-backup'));
         }
 
+        // "rest_route" is how WordPress addresses the route with plain permalinks, not a parameter the
+        // sender added. The route itself is signed separately, from the one actually being served.
+        $query = $request->get_query_params();
+        unset($query['rest_route']);
+
         $secret   = Crypto::open((string) $peer['secret_sealed']);
-        $expected = self::signature($secret, $request->get_method(), self::routeName($request->get_route()), $timestamp, $nonce, (string) $request->get_body(), self::canonicalQuery($request->get_query_params()));
+        $expected = self::signature($secret, $request->get_method(), self::routeName($request->get_route()), $timestamp, $nonce, (string) $request->get_body(), self::canonicalQuery($query));
         if ($secret === '' || !hash_equals($expected, $signature)) {
             return $deny(__('Invalid transfer signature. Check that the key was copied completely.', 'slice-backup'));
         }
@@ -257,7 +262,11 @@ final class Peer {
             'X-Slice-Backup-Signature' => self::signature($key['secret'], 'POST', $route, $timestamp, $nonce, $body, $qs),
             'Content-Type'     => $raw ? 'application/octet-stream' : 'application/json',
         );
-        $url = $key['url'] . 'peer/' . $route . ($qs !== '' ? '?' . $qs : '');
+        // The other site's REST address already has a "?" when it uses plain permalinks.
+        $url = $key['url'] . 'peer/' . $route;
+        if ($qs !== '') {
+            $url .= (strpos($url, '?') === false ? '?' : '&') . $qs;
+        }
 
         // The address came from a pasted key: it must not point this server at itself or at a
         // private network (wp_http_validate_url also limits the port).

@@ -1823,6 +1823,16 @@
 		banner.hidden = false;
 	}
 
+	// While one of the safety-copy actions runs, neither can be started again.
+	function setRollbackButtons(disabled) {
+		['#slicebk-rollback-undo', '#slicebk-rollback-discard'].forEach(function (selector) {
+			var button = $(selector);
+			if (button) {
+				button.disabled = disabled;
+			}
+		});
+	}
+
 	var rollbackUndoBtn = $('#slicebk-rollback-undo');
 	if (rollbackUndoBtn) {
 		rollbackUndoBtn.addEventListener('click', function () {
@@ -1836,6 +1846,7 @@
 					return;
 				}
 				rollbackUndoBtn.classList.add('is-busy');
+				setRollbackButtons(true);
 				request('slice_backup_rollback_undo').then(function (data) {
 					toast(data.message);
 					setRollbackBanner(null);
@@ -1843,6 +1854,7 @@
 					toast(error.message, 'error');
 				}).then(function () {
 					rollbackUndoBtn.classList.remove('is-busy');
+					setRollbackButtons(false);
 				});
 			});
 		});
@@ -1860,11 +1872,14 @@
 				if (!ok) {
 					return;
 				}
+				setRollbackButtons(true);
 				request('slice_backup_rollback_discard').then(function (data) {
 					toast(data.message);
 					setRollbackBanner(null);
 				}).catch(function (error) {
 					toast(error.message, 'error');
+				}).then(function () {
+					setRollbackButtons(false);
 				});
 			});
 		});

@@ -563,7 +563,11 @@ final class CliCommand {
         }
 
         \WP_CLI::confirm('Delete the safety copy? You will no longer be able to undo the last restore.', $assocArgs);
-        $result = RestoreRollback::discard();
+        try {
+            $result = RestoreRollback::discard();
+        } catch (\Throwable $e) {
+            \WP_CLI::error(Plugin::errorText($e));
+        }
         \WP_CLI::success(sprintf('Safety copy deleted: %d tables, %d folders.', $result['tables'], $result['folders']));
     }
 
