@@ -208,6 +208,19 @@ final class Cloud {
     }
 
     /**
+     * The folder as it is saved and used, the same for "Test connection" and for backups. On an SFTP
+     * server a leading "/" matters: /backups is not the folder "backups" inside the login folder.
+     */
+    public static function cleanPath(string $provider, string $path): string {
+        $path = sanitize_text_field($path);
+        if (self::kind($provider) !== 'sftp') {
+            return trim($path, '/');
+        }
+        $clean = rtrim($path, '/');
+        return $clean === '' && $path !== '' ? '/' : $clean;
+    }
+
+    /**
      * Folder for S3 keys, always ending in "/" (or empty).
      *
      * @param array<string, mixed>|null $config

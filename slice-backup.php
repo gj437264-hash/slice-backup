@@ -48,6 +48,7 @@ if (version_compare(PHP_VERSION, SLICE_BACKUP_MIN_PHP, '<')) {
 }
 
 require_once SLICE_BACKUP_PATH . 'includes/class-db-util.php';
+require_once SLICE_BACKUP_PATH . 'includes/class-table-constraints.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-storage.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-crypto.php';
 require_once SLICE_BACKUP_PATH . 'includes/class-verifier.php';

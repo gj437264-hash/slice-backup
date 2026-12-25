@@ -58,6 +58,24 @@ final class Retention {
     }
 
     /**
+     * gfs() for backups of which some failed verification. Those are counted on their own, so a
+     * failed backup never takes the place of a good one from the same day, week or month.
+     *
+     * @param array<int, array{name: string, time: int, failed: bool}> $items
+     * @return string[] Names to delete.
+     */
+    public static function select(array $items, int $daily, int $weekly, int $monthly): array {
+        $delete = array();
+        foreach (array(false, true) as $failed) {
+            $group = array_values(array_filter($items, static function (array $item) use ($failed): bool {
+                return !empty($item['failed']) === $failed;
+            }));
+            $delete = array_merge($delete, self::gfs($group, $daily, $weekly, $monthly));
+        }
+        return $delete;
+    }
+
+    /**
      * Time a scheduled bundle was created, from its name (…-auto-…-YYYYMMDD-HHMMSS-…).
      */
     public static function timeFromName(string $name, int $fallback): int {
@@ -95,14 +113,20 @@ final class Retention {
         $deleted  = array();
         // The newest backup that passed verification is never rotated out.
         $verified = Verifier::newestVerified();
+        $history  = Verifier::history();
 
         $local = array();
         foreach (Storage::listBundles() as $bundle) {
-            if (strpos($bundle['filename'], '-auto-') !== false) {
-                $local[] = array('name' => $bundle['filename'], 'time' => self::timeFromName($bundle['filename'], (int) $bundle['created']));
+            // A bundle uploaded from another site is never deleted automatically.
+            if ($bundle['scheduled'] && Storage::isOwnBundle($bundle)) {
+                $local[] = array(
+                    'name'   => $bundle['filename'],
+                    'time'   => self::timeFromName($bundle['filename'], (int) $bundle['created']),
+                    'failed' => ($bundle['verification']['level'] ?? '') === 'failed',
+                );
             }
         }
-        foreach (self::gfs($local, $daily, $weekly, $monthly) as $name) {
+        foreach (self::select($local, $daily, $weekly, $monthly) as $name) {
             if ($name === $verified) {
                 continue;
             }
@@ -117,16 +141,31 @@ final class Retention {
 
         if (Cloud::isConfigured()) {
             try {
-                $remote = array();
-                foreach (Cloud::listBundles() as $object) {
-                    // Only bundles this site generated: a folder shared with another site (or with
-                    // anything else) must never have its backups rotated by this site's schedule.
-                    if (strpos($object['filename'], '-auto-') !== false && Storage::isOwnName($object['filename'])) {
-                        $remote[] = array('name' => $object['filename'], 'time' => self::remoteTime($object['filename'], (int) $object['modified'], time()));
+                // The local file and its verification result may be gone ("delete the server copy after
+                // uploading"), so the newest good copy in the cloud is known from the history.
+                $verifiedRemote = '';
+                foreach ($history as $name => $run) {
+                    if ($run['remote'] && in_array($run['level'], array('verified', 'partial'), true)) {
+                        $verifiedRemote = $name;
+                        break;
                     }
                 }
-                foreach (self::gfs($remote, $daily, $weekly, $monthly) as $name) {
-                    if ($name === $verified) {
+                $remote = array();
+                foreach (Cloud::listBundles() as $object) {
+                    // Only bundles this site surely made: a folder shared with another site (or with
+                    // anything else) must never have its backups rotated by this site's schedule. Names
+                    // from earlier versions do not prove it, so those also have to be in this site's history.
+                    $name = $object['filename'];
+                    if (Storage::isScheduledName($name) && (Storage::hasSiteMark($name) || (isset($history[$name]) && Storage::isOwnName($name)))) {
+                        $remote[] = array(
+                            'name'   => $name,
+                            'time'   => self::remoteTime($name, (int) $object['modified'], time()),
+                            'failed' => ($history[$name]['level'] ?? Verifier::summary($name)['level']) === 'failed',
+                        );
+                    }
+                }
+                foreach (self::select($remote, $daily, $weekly, $monthly) as $name) {
+                    if ($name === $verified || $name === $verifiedRemote) {
                         continue;
                     }
                     Cloud::delete($name);

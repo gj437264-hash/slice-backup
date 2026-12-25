@@ -43,7 +43,7 @@ final class Storage {
             throw new \RuntimeException(
                 esc_html(sprintf(
                     /* translators: %s: folder path. */
-                    __('Could not create the storage folder %s. Make sure wp-content/uploads is writable.', 'slice-backup'),
+                    __('Could not create the storage folder %s. Make sure the folder it is in exists and is writable.', 'slice-backup'),
                     $root
                 ))
             );
@@ -51,6 +51,16 @@ final class Storage {
         self::protectDirectory($root);
 
         $segment = self::findVault($root);
+        if ($segment === '' && $root !== self::defaultRoot()) {
+            // The folder was moved with SLICE_BACKUP_DIR: bring the existing backups along, but let a
+            // job that is working in the old folder finish there first.
+            $busy = self::busyDefaultVault();
+            if ($busy !== '') {
+                self::$dir = $busy;
+                return $busy;
+            }
+            $segment = self::adoptDefaultVault($root);
+        }
         if ($segment === '') {
             if (is_file($root . '/jobs/active')) {
                 // A job started by an earlier version still works in the old folder: finish
@@ -64,7 +74,7 @@ final class Storage {
                 throw new \RuntimeException(
                     esc_html(sprintf(
                         /* translators: %s: folder path. */
-                        __('Could not create the storage folder %s. Make sure wp-content/uploads is writable.', 'slice-backup'),
+                        __('Could not create the storage folder %s. Make sure the folder it is in exists and is writable.', 'slice-backup'),
                         $dir
                     ))
                 );
@@ -91,10 +101,98 @@ final class Storage {
      * The folder that holds the storage folder: wp-content/uploads/slice-backup-temp. It
      * contains nothing but the storage folder, whose name is random and found by looking
      * inside, so it is not kept in the database and survives a restore that replaces it.
+     *
+     * SLICE_BACKUP_DIR in wp-config.php puts slice-backup-temp in another folder, best one that no
+     * website serves.
      */
     public static function root(): string {
+        $custom = self::customParent();
+        return $custom !== '' ? $custom . '/' . self::DIR_NAME : self::defaultRoot();
+    }
+
+    /**
+     * Where the folder is without SLICE_BACKUP_DIR (and where it was before that was set).
+     */
+    public static function defaultRoot(): string {
         $uploads = self::mainSiteUploads();
         return wp_normalize_path(trailingslashit((string) $uploads['basedir']) . self::DIR_NAME);
+    }
+
+    /**
+     * The folder set with SLICE_BACKUP_DIR, or '' when it is not set or not a full path.
+     */
+    private static function customParent(): string {
+        if (!defined('SLICE_BACKUP_DIR') || !is_string(SLICE_BACKUP_DIR)) {
+            return '';
+        }
+        $path = rtrim(wp_normalize_path(trim(SLICE_BACKUP_DIR)), '/');
+        $full = preg_match('#^(?:/|[A-Za-z]:/)#', $path) === 1 && preg_match('#(?:^|/)\.\.(?:/|$)#', $path) !== 1;
+        return $full && is_dir($path) ? $path : '';
+    }
+
+    /**
+     * Whether SLICE_BACKUP_DIR is set but cannot be used, so backups are still in the uploads folder.
+     */
+    public static function customParentIgnored(): bool {
+        return defined('SLICE_BACKUP_DIR') && SLICE_BACKUP_DIR !== '' && self::customParent() === '';
+    }
+
+    /**
+     * Moves the storage folder from the uploads folder to $root in one step. Returns its name, or ''
+     * when there is none or the server cannot move it (another disk): it then stays where it is, and
+     * the System tab says so.
+     */
+    private static function adoptDefaultVault(string $root): string {
+        $from = self::defaultRoot();
+        if (!is_dir($from)) {
+            return '';
+        }
+        try {
+            $name = self::findVault($from);
+        } catch (\RuntimeException $e) {
+            return '';
+        }
+        if ($name === '') {
+            return '';
+        }
+        return @rename($from . '/' . $name, $root . '/' . $name) ? $name : ''; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.rename_rename
+    }
+
+    /**
+     * The storage folder inside the uploads folder while a job is running in it, or ''.
+     */
+    private static function busyDefaultVault(): string {
+        $from = self::defaultRoot();
+        foreach (is_dir($from) ? (array) scandir($from) : array() as $name) {
+            if (!is_string($name) || preg_match('/^[a-f0-9]{32}$/', $name) !== 1 || !self::isMarkedVault($from, $name) || !is_dir($from . '/' . $name . '/jobs')) {
+                continue;
+            }
+            foreach ((array) scandir($from . '/' . $name . '/jobs') as $entry) {
+                if (is_string($entry) && preg_match('/^active(?:-[a-z0-9]{16})?$/', $entry) === 1) {
+                    return $from . '/' . $name;
+                }
+            }
+        }
+        return '';
+    }
+
+    /**
+     * Number of bundles left behind in the uploads folder after SLICE_BACKUP_DIR was set.
+     */
+    public static function leftBehind(): int {
+        $from = self::defaultRoot();
+        if (self::root() === $from || !is_dir($from)) {
+            return 0;
+        }
+        $count = 0;
+        foreach ((array) scandir($from) as $entry) {
+            if (is_string($entry) && preg_match('/^[a-f0-9]{32}$/', $entry) === 1 && is_dir($from . '/' . $entry)) {
+                $count += count(array_filter((array) scandir($from . '/' . $entry), static function ($file): bool {
+                    return is_string($file) && self::isBundleName($file);
+                }));
+            }
+        }
+        return $count;
     }
 
     /** Marker file inside the storage folder (see vaultMarker()). */
@@ -172,14 +270,18 @@ final class Storage {
     }
 
     /**
-     * Public URL of the storage folder (used only to test that it is NOT reachable).
+     * Public URL of the storage folder (used only to test that it is NOT reachable), or '' when it is
+     * outside the WordPress folder and so has none.
      */
     public static function url(): string {
-        $uploads  = self::mainSiteUploads();
-        $base     = trailingslashit(wp_normalize_path((string) $uploads['basedir']));
-        $dir      = self::dir();
-        $relative = strpos($dir, $base) === 0 ? substr($dir, strlen($base)) : self::DIR_NAME;
-        return trailingslashit((string) $uploads['baseurl']) . $relative;
+        $uploads = self::mainSiteUploads();
+        $base    = trailingslashit(wp_normalize_path((string) $uploads['basedir']));
+        $dir     = self::dir();
+        if (strpos($dir, $base) === 0) {
+            return trailingslashit((string) $uploads['baseurl']) . substr($dir, strlen($base));
+        }
+        $root = trailingslashit(wp_normalize_path(ABSPATH));
+        return strpos($dir, $root) === 0 ? trailingslashit(site_url()) . substr($dir, strlen($root)) : '';
     }
 
     /**
@@ -261,7 +363,8 @@ final class Storage {
     }
 
     /**
-     * A new, hard-to-guess bundle file name, e.g. example-com-full-20260101-120000-k3j9x0a1b2c4.zip.
+     * A new, hard-to-guess bundle file name, e.g. example-com-full-20260101-120000-3f9a1ck3j9x0a1b2c4.zip.
+     * The last part is this site's mark (see siteMark()) followed by 12 random characters.
      */
     public static function newBundleName(string $type, bool $scheduled = false): string {
         $host = (string) wp_parse_url(home_url(), PHP_URL_HOST);
@@ -269,13 +372,61 @@ final class Storage {
         $type = sanitize_key($type);
 
         return sprintf(
-            '%s-%s%s-%s-%s.zip',
+            '%s-%s%s-%s-%s%s.zip',
             $slug,
             $scheduled ? 'auto-' : '',
             $type !== '' ? $type : 'bundle',
             gmdate('Ymd-His'),
+            self::siteMark(),
             strtolower(wp_generate_password(12, false))
         );
+    }
+
+    /**
+     * Six characters that stand for this site's address (host and folder). Two sites on one host,
+     * or on example.com and example.com.au, can share a cloud folder: the readable start of a name
+     * does not tell their bundles apart, this does.
+     */
+    private static function siteMark(): string {
+        $url  = wp_parse_url(home_url());
+        $host = strtolower((string) ($url['host'] ?? 'site')) . (isset($url['port']) ? ':' . $url['port'] : '');
+        return substr(hash('sha256', 'slice-backup-site|' . $host . rtrim((string) ($url['path'] ?? ''), '/')), 0, 6);
+    }
+
+    /** What the plugin itself writes between the site's name and the date. */
+    private const TYPE_PATTERN = '(?:site\d+-)?(?:full-core|full|db|media|custom|bundle)';
+
+    /**
+     * Whether a bundle was made by the schedule. Only the marker right before the kind of backup and
+     * its date counts: "-auto-" can also be a part of the site's name (joes-auto-repair.com).
+     */
+    public static function isScheduledName(string $name): bool {
+        return preg_match('/-auto-' . self::TYPE_PATTERN . '-\d{8}-\d{6}-[a-z0-9]+(?:-[a-z0-9]+)*\.(?:zip|slicebk)$/', $name) === 1;
+    }
+
+    /**
+     * Whether a name carries this site's mark, so it can only have been made here.
+     */
+    public static function hasSiteMark(string $name): bool {
+        return preg_match('/-\d{8}-\d{6}-([0-9a-f]{6})[a-z0-9]{12}\.(?:zip|slicebk)$/', $name, $m) === 1 && $m[1] === self::siteMark();
+    }
+
+    /**
+     * Whether a stored bundle was made by this site. One that came from another site is never
+     * deleted automatically.
+     *
+     * @param array<string, mixed> $bundle An item of listBundles().
+     */
+    public static function isOwnBundle(array $bundle): bool {
+        $name = (string) $bundle['filename'];
+        if (self::hasSiteMark($name)) {
+            return true;
+        }
+        if (!empty($bundle['encrypted'])) {
+            return self::isOwnName($name);
+        }
+        $manifest = $bundle['manifest'] ?? null;
+        return is_array($manifest) && untrailingslashit((string) $manifest['siteurl']) === untrailingslashit((string) get_option('siteurl'));
     }
 
     /**
@@ -336,7 +487,7 @@ final class Storage {
                 'createdDate'   => wp_date((string) get_option('date_format') . ' ' . (string) get_option('time_format'), $mtime),
                 'downloadUrl'   => self::downloadUrl($file),
                 'encrypted'     => Crypto::isEncryptedFile($path),
-                'scheduled'     => strpos($file, '-auto-') !== false,
+                'scheduled'     => self::isScheduledName($file),
                 'manifest'      => self::summarizeManifest(self::readManifest($path)),
                 'verification'  => Verifier::summary($file),
             );
@@ -449,16 +600,12 @@ final class Storage {
             return array();
         }
 
-        $siteUrl = untrailingslashit((string) get_option('siteurl'));
-        $own     = array();
+        $own = array();
         foreach (self::listBundles() as $bundle) {
             if ($bundle['scheduled'] || PreUpdate::isRecoveryPoint($bundle['filename'])) {
                 continue; // Scheduled backups and recovery points follow their own retention rules.
             }
-            $manifest = $bundle['manifest'];
-            if ($bundle['encrypted'] && self::isOwnName($bundle['filename'])) {
-                $own[] = $bundle['filename'];
-            } elseif (is_array($manifest) && untrailingslashit((string) $manifest['siteurl']) === $siteUrl) {
+            if (self::isOwnBundle($bundle)) {
                 $own[] = $bundle['filename'];
             }
         }
@@ -623,11 +770,16 @@ final class Storage {
 
     /**
      * Whether a bundle name was generated by this site (encrypted bundles have no readable manifest).
+     * Names from versions before 2.4.0 have no site mark: for those the site's name must be followed
+     * directly by the kind of backup, which another site on the same host can still match.
      */
     public static function isOwnName(string $name): bool {
+        if (self::hasSiteMark($name)) {
+            return true;
+        }
         $host = (string) wp_parse_url(home_url(), PHP_URL_HOST);
         $slug = sanitize_title($host !== '' ? $host : 'site');
-        return (bool) preg_match('/^' . preg_quote($slug, '/') . '-[a-z0-9-]+-\d{8}-\d{6}-[a-z0-9]{12}\.(zip|slicebk)$/', $name);
+        return preg_match('/^' . preg_quote($slug, '/') . '-(?:(?:auto-)?' . self::TYPE_PATTERN . '|preupdate-[a-z0-9_-]+)-\d{8}-\d{6}-[a-z0-9]{12}\.(?:zip|slicebk)$/', $name) === 1;
     }
 
     /**

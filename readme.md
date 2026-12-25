@@ -430,6 +430,14 @@ wp-content/uploads/slice-backup-temp/<random 32-character folder>/
 
 If cloud storage is configured, copies are also stored in your configured cloud bucket or storage account.
 
+To keep them outside the website, create a folder that no website serves and PHP can write to, and add its full path to `wp-config.php`:
+
+```php
+define( 'SLICE_BACKUP_DIR', '/home/me/backups' );
+```
+
+Existing backups are moved there when the server can do it in one step; otherwise the **System** tab tells you which files to move.
+
 ### Will I be logged out after a restore?
 
 Usually, yes.
@@ -598,6 +606,9 @@ Summary only; the full text is in `changelog.txt`.
 - Fixed: a damaged backup is now found while it is unpacked and stops the restore; before, it could be restored and reported as successful.
 - Fixed: rows or values lost from tables with unusual keys or BIT, FLOAT, invisible or generated columns, from rows with large binary values, and special characters on latin1 sites. Rows are now counted, and a backup with missing rows is marked "Verified (partial)".
 - Fixed: a recovery point is now really made before a WordPress core update.
+- Fixed: foreign keys survive a restore and an undo; undo works when a table has been removed since; look-alike option names can no longer replace this site's settings.
+- Fixed: automatic clean-up only deletes this site's own scheduled backups and never the last good copy; interrupted SFTP and Dropbox uploads are finished or repeated correctly; SFTP folders starting with "/" are used as typed.
+- The Home tab reports honestly whether a copy is in the cloud and whether the web server exposes backups. New `SLICE_BACKUP_DIR` setting to keep backups outside the website.
 - Fixed: a repeated "Undo this restore" could delete plugin or theme folders, and site-to-site transfer failed with plain permalinks.
 - Security fixes for restores: translation files and database statements from a backup are checked strictly, serialized data inside JSON survives an address change, scheduled backups stay queued after a restore, and phpseclib is updated to 3.0.60.
 - Security hardening for the webhook address, SFTP confirmation, S3-compatible endpoints and encrypted backups.

@@ -79,6 +79,17 @@ final class Health {
             $verifiedAt = $record !== null ? (int) strtotime($record['verified_at']) : 0;
         }
         $latestLevel = $lastBundle !== '' ? Verifier::summary($lastBundle)['level'] : 'none';
+        // With "delete the server copy after uploading" the results next to the file are gone too: use the history.
+        $history = Verifier::history();
+        if ($latestLevel === 'none' && isset($history[$lastBundle])) {
+            $latestLevel = $history[$lastBundle]['level'];
+        }
+        foreach ($history as $run) {
+            if (in_array($run['level'], array('verified', 'partial'), true)) {
+                $verifiedAt = max($verifiedAt, $run['time']);
+                break;
+            }
+        }
 
         $frequency = (string) $schedule['frequency'];
         $known     = wp_get_schedules();
@@ -97,7 +108,9 @@ final class Health {
             'interval'       => max(HOUR_IN_SECONDS, $interval),
             'nextRun'        => Scheduler::nextRun(),
             'cloud'          => Cloud::isConfigured() ? Cloud::describe() : '',
-            'cloudUpload'    => !empty($schedule['upload']) || !empty($settings['cloud']['auto_upload']),
+            'cloudUpload'    => (!empty($schedule['enabled']) && !empty($schedule['upload'])) || !empty($settings['cloud']['auto_upload']),
+            'cloudCopy'      => $lastBundle !== '' && !empty($history[$lastBundle]['remote']),
+            'exposed'        => SystemCheck::isExposed(),
             'encrypted'      => substr($lastBundle, -8) === '.slicebk',
             'haveBackup'     => $lastSuccess > 0,
             'preUpdate'      => array(
@@ -210,14 +223,33 @@ final class Health {
         }
 
         // 4. Where the backups are kept.
-        if ((string) $f['cloud'] !== '') {
+        if ((string) $f['cloud'] !== '' && !empty($f['cloudCopy'])) {
             $row('storage', __('Storage', 'slice-backup'), 'ok', sprintf(
                 /* translators: %s: cloud storage name. */
-                __('This server and %s', 'slice-backup'),
+                __('The newest backup is also in %s.', 'slice-backup'),
+                (string) $f['cloud']
+            ));
+        } elseif ((string) $f['cloud'] !== '' && !empty($f['cloudUpload'])) {
+            // Uploads were turned on after the newest backup, or that one was made without uploading.
+            $row('storage', __('Storage', 'slice-backup'), 'warn', sprintf(
+                /* translators: %s: cloud storage name. */
+                __('Uploads to %s are turned on, but the newest backup is not there yet.', 'slice-backup'),
+                (string) $f['cloud']
+            ));
+        } elseif ((string) $f['cloud'] !== '') {
+            $row('storage', __('Storage', 'slice-backup'), 'warn', sprintf(
+                /* translators: %s: cloud storage name. */
+                __('%s is set up, but backups are not uploaded to it. Turn uploads on in the schedule, or under Settings > Cloud storage for manual backups.', 'slice-backup'),
                 (string) $f['cloud']
             ));
         } else {
             $row('storage', __('Storage', 'slice-backup'), 'warn', __('Only on this server. Your host may also back up this site, but for a copy you control, add cloud storage under Settings or download your backups.', 'slice-backup'));
+        }
+
+        if (!empty($f['exposed'])) {
+            $row('exposed', __('Hidden from the web', 'slice-backup'), 'warn', !empty($f['encrypted'])
+                ? __('Your web server would hand out a backup to anyone who has its address. The newest one is encrypted, but fix it as described on the System tab.', 'slice-backup')
+                : __('Your web server would hand out a backup to anyone who has its address, and the newest one is not encrypted. Fix it as described on the System tab, and turn on encryption until then.', 'slice-backup'));
         }
 
         // 5. Encryption (of the newest backup).

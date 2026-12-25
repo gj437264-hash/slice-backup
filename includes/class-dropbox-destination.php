@@ -378,21 +378,25 @@ final class DropboxDestination implements Destination {
             }
 
             $first = true;
-            while ((float) $state['offset'] < $size && ($first || microtime(true) < $deadline)) {
+            while (empty($state['committed']) && ($first || microtime(true) < $deadline)) {
                 $first  = false;
-                $offset = (float) $state['offset'];
+                $offset = (float) $state['offset']; // Can be the whole size: then only the commit is missing.
                 Crypto::seek($handle, $offset);
-                $data   = (string) fread($handle, self::CHUNK); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread
+                $data   = $offset < $size ? (string) fread($handle, self::CHUNK) : ''; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread
                 $cursor = array('session_id' => (string) $state['session'], 'offset' => (int) $offset);
                 $last   = $offset + strlen($data) >= $size;
 
                 try {
                     if ($last) {
-                        $this->call(
+                        $saved = $this->call(
                             static function (string $t) use ($cursor, $commit, $data): array {
                                 return self::content($t, 'files/upload_session/finish', array('cursor' => $cursor, 'commit' => $commit), $data);
                             }
                         );
+                        if ((float) ($saved['json']['size'] ?? -1) !== $size) {
+                            throw new \RuntimeException(esc_html__('The file in Dropbox has a different size than the backup. Upload it again.', 'slice-backup'));
+                        }
+                        $state['committed'] = true;
                     } else {
                         $this->call(
                             static function (string $t) use ($cursor, $data): array {
@@ -403,9 +407,15 @@ final class DropboxDestination implements Destination {
                 } catch (DropboxError $e) {
                     // Resume from the offset Dropbox actually has (an earlier request may have succeeded).
                     $correct = $e->data['error']['correct_offset'] ?? ($e->data['error']['lookup_failed']['correct_offset'] ?? null);
-                    if (is_numeric($correct)) {
+                    if (is_numeric($correct) && (float) $correct <= $size && (float) $correct !== $offset) {
                         $state['offset'] = (float) $correct;
                         continue;
+                    }
+                    // The commit may have worked although its answer never arrived; the session is gone then.
+                    if ($last && $this->remoteSize($target) === $size) {
+                        $state['committed'] = true;
+                        $state['offset']    = $size;
+                        break;
                     }
                     throw $e;
                 }
@@ -415,7 +425,23 @@ final class DropboxDestination implements Destination {
             fclose($handle); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
         }
 
-        return (float) $state['offset'] >= $size;
+        return !empty($state['committed']);
+    }
+
+    /**
+     * Size of a file in Dropbox, or -1 when it is not there.
+     */
+    private function remoteSize(string $path): float {
+        try {
+            $meta = $this->call(
+                static function (string $t) use ($path): array {
+                    return self::rpc($t, 'files/get_metadata', array('path' => $path));
+                }
+            );
+        } catch (DropboxError $e) {
+            return -1.0;
+        }
+        return (float) ($meta['size'] ?? -1);
     }
 
     public function abortUpload(array $state): void {

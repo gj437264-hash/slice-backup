@@ -427,7 +427,7 @@ final class Plugin {
                 if (array_key_exists('endpoint_private_ok', $input)) { // Left as it is when a client does not send it.
                     $s['cloud']['endpoint_private_ok'] = $bool('endpoint_private_ok');
                 }
-                $s['cloud']['path']         = trim(sanitize_text_field((string) ($input['path'] ?? '')), '/');
+                $s['cloud']['path']         = Cloud::cleanPath($provider, (string) ($input['path'] ?? ''));
                 $s['cloud']['auto_upload']  = $bool('auto_upload');
                 $s['cloud']['delete_local'] = $bool('delete_local');
                 $secret = (string) ($input['secret_key'] ?? '');

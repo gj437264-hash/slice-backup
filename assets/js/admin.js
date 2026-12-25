@@ -1129,7 +1129,7 @@
 			var source = m && m.siteurl ? m.siteurl.replace(/^https?:\/\//, '') : '';
 			var fromHere = m && state.currentSiteUrl && m.siteurl.replace(/\/$/, '') === state.currentSiteUrl;
 			var encrypted = (b && b.encrypted) || /\.slicebk$/.test(row.name);
-			var scheduled = row.name.indexOf('-auto-') !== -1;
+			var scheduled = /-auto-(site\d+-)?(full-core|full|db|media|custom|bundle)-\d{8}-\d{6}-[a-z0-9-]+\.(zip|slicebk)$/.test(row.name);
 
 			var nameCell = el('td', {}, [
 				el('strong', { className: 'slicebk-filename', text: row.name }),

@@ -96,16 +96,18 @@ class StreamingArchiver {
         $selfDir   = rtrim(wp_normalize_path(SLICE_BACKUP_PATH), '/');
         Storage::dir();
         $storage   = Storage::root(); // Holds the storage folder: nothing in it belongs in a bundle.
+        $default   = Storage::defaultRoot(); // The same, from before SLICE_BACKUP_DIR was set.
 
         $queue    = array();
         $excludes = array();
-        $add      = static function (string $dir, string $prefix, string $component, array $exclude) use (&$queue, &$excludes): void {
+        $add      = static function (string $dir, string $prefix, string $component, array $exclude) use (&$queue, &$excludes, $storage, $default): void {
             $dir = rtrim(wp_normalize_path($dir), '/');
             if ($dir === '' || !is_dir($dir) || !is_readable($dir)) {
                 return;
             }
             /** Filters absolute paths left out of a bundle component. */
             $exclude = (array) apply_filters('slice_backup_export_exclude_paths', $exclude, $component);
+            $exclude = array_merge($exclude, array($storage, $default)); // Never a backup inside a backup.
             $excludes[$component] = array_values(array_unique(array_merge(
                 $excludes[$component] ?? array(),
                 array_map(

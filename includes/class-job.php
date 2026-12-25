@@ -68,8 +68,18 @@ final class Job {
         return $dir;
     }
 
+    /**
+     * The file that names the running job, or '' when there is none. Its own name ends in random
+     * characters: on a web server that ignores .htaccess, someone who knows the backup folder must
+     * not be able to look up the running job, and through its state the name of the backup.
+     */
     private static function activePointer(): string {
-        return self::root() . '/active';
+        foreach ((array) scandir(self::root()) as $entry) {
+            if (is_string($entry) && preg_match('/^active(?:-[a-z0-9]{16})?$/', $entry) === 1) { // "active": started by an earlier version.
+                return self::root() . '/' . $entry;
+            }
+        }
+        return '';
     }
 
     /**
@@ -108,8 +118,8 @@ final class Job {
         try {
             self::exclusive(static function () use ($job): void {
                 $job->save();
-                // Exclusive create: fails if another request registered a job at the same moment.
-                $handle = @fopen(self::activePointer(), 'x'); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+                // Under the lock: fails if another request registered a job at the same moment.
+                $handle = self::activePointer() === '' ? @fopen(self::root() . '/active-' . strtolower(wp_generate_password(16, false)), 'x') : false; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_fopen
                 if (!$handle) {
                     throw new \RuntimeException(esc_html__('Another backup or restore is already running.', 'slice-backup'));
                 }
@@ -156,7 +166,7 @@ final class Job {
      */
     public static function active(): ?self {
         $pointer = self::activePointer();
-        if (!is_file($pointer)) {
+        if ($pointer === '' || !is_file($pointer)) {
             return null;
         }
         $id  = trim((string) file_get_contents($pointer)); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
@@ -322,7 +332,7 @@ final class Job {
 
     private function release(): void {
         $pointer = self::activePointer();
-        if (is_file($pointer) && trim((string) file_get_contents($pointer)) === $this->id) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+        if ($pointer !== '' && is_file($pointer) && trim((string) file_get_contents($pointer)) === $this->id) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
             wp_delete_file($pointer);
         }
     }

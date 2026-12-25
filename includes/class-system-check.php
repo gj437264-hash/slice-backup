@@ -112,6 +112,27 @@ final class SystemCheck {
                 $writable ? '' : __('The folder is not writable. Fix its permissions so bundles can be saved.', 'slice-backup')
             );
 
+            $left = Storage::leftBehind();
+            if (Storage::customParentIgnored()) {
+                $rows[] = self::row('storage_dir', __('SLICE_BACKUP_DIR', 'slice-backup'), __('Not used', 'slice-backup'), 'warn', __('The folder set in wp-config.php does not exist, is not a full path, or PHP may not open it, so backups are still kept in the uploads folder. Create the folder or correct the path.', 'slice-backup'));
+            } elseif ($left > 0) {
+                $rows[] = self::row(
+                    'storage_dir',
+                    __('SLICE_BACKUP_DIR', 'slice-backup'),
+                    sprintf(
+                        /* translators: %d: number of backups. */
+                        _n('%d backup is still in the old folder', '%d backups are still in the old folder', $left, 'slice-backup'),
+                        $left
+                    ),
+                    'warn',
+                    sprintf(
+                        /* translators: %s: folder. */
+                        __('New backups go to the new folder, but the server could not move the old ones. Move the files from %s into the backup folder shown above, or delete them.', 'slice-backup'),
+                        self::relativePath(Storage::defaultRoot())
+                    )
+                );
+            }
+
             $free = function_exists('disk_free_space') ? @disk_free_space($dir) : false; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
             if ($free !== false) {
                 $rows[] = self::row(
@@ -199,7 +220,7 @@ final class SystemCheck {
     public static function webAccessProbe(bool $force = false): array {
         $label  = __('Backups hidden from the web', 'slice-backup');
         $cached = get_site_transient(self::PROBE_TRANSIENT);
-        if (!$force && is_array($cached)) {
+        if (!$force && is_array($cached) && ($cached['status'] ?? '') !== 'fail') { // A failure is tested again, so a fix shows at once.
             return $cached;
         }
 
@@ -207,6 +228,12 @@ final class SystemCheck {
             $dir = Storage::dir();
         } catch (\Throwable $e) {
             return self::row('probe', $label, __('Unknown', 'slice-backup'), 'warn', Plugin::errorText($e));
+        }
+
+        if (Storage::url() === '') {
+            $row = self::row('probe', $label, __('Yes, outside the WordPress folder', 'slice-backup'), 'ok');
+            set_site_transient(self::PROBE_TRANSIENT, $row, 12 * HOUR_IN_SECONDS);
+            return $row;
         }
 
         $name  = 'probe-' . strtolower(wp_generate_password(16, false)) . '.txt';
@@ -239,7 +266,7 @@ final class SystemCheck {
                 'fail',
                 sprintf(
                     /* translators: %s: Nginx config snippet. */
-                    __('Your web server ignores the .htaccess protection (common with Nginx). Backups sit in a folder with a random name, but anyone who learns the address of a backup could download it. Ask your host to add: %s', 'slice-backup'),
+                    __('Your web server ignores the .htaccess protection (common with Nginx). Backups sit in a folder with a random name, but anyone who learns the address of a backup could download it. Ask your host to add the rule below, set SLICE_BACKUP_DIR in wp-config.php to a folder outside the website, or turn on encryption. Rule: %s', 'slice-backup'),
                     'location ^~ ' . preg_replace('#/[a-f0-9]{32}$#', '', (string) wp_parse_url(Storage::url(), PHP_URL_PATH)) . '/ { deny all; }'
                 )
             );
@@ -249,6 +276,15 @@ final class SystemCheck {
 
         set_site_transient(self::PROBE_TRANSIENT, $row, 12 * HOUR_IN_SECONDS);
         return $row;
+    }
+
+    /**
+     * What the last test of the backup folder found: true when backups could be downloaded by anyone
+     * who has their address. Never starts a test itself.
+     */
+    public static function isExposed(): bool {
+        $row = get_site_transient(self::PROBE_TRANSIENT);
+        return is_array($row) && ($row['status'] ?? '') === 'fail';
     }
 
     /**
@@ -281,7 +317,7 @@ final class SystemCheck {
         }
 
         $dirs = array(
-            'uploads'    => array(array((string) $uploads['basedir']), array($storage)),
+            'uploads'    => array(array((string) $uploads['basedir']), array($storage, Storage::defaultRoot())),
             'plugins'    => array(array(WP_PLUGIN_DIR), array(untrailingslashit(SLICE_BACKUP_PATH))),
             'themes'     => array(array(get_theme_root()), array()),
             'mu_plugins' => array(array(WPMU_PLUGIN_DIR), array()),

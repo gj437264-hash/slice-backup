@@ -108,10 +108,12 @@ final class RestoreRollback {
             if (!is_array($table) || !isset($table['live']) || !is_string($table['live'])) {
                 return false;
             }
-            if (strpos($table['live'], (string) $wpdb->base_prefix) !== 0 || preg_match('/^[A-Za-z0-9_$]+$/', $table['live']) !== 1 || DbUtil::isInternalTable($table['live'])) {
+            // Any other name is possible (wp_my-table) and always quoted: one such table must not make the whole copy unusable.
+            if (strpos($table['live'], (string) $wpdb->base_prefix) !== 0 || preg_match('/[\x00-\x1F\x7F]/', $table['live']) === 1 || DbUtil::isInternalTable($table['live'])) {
                 return false;
             }
-            if (!empty($table['old']) && (!is_string($table['old']) || preg_match('/^slbko[a-z0-9]{3}_[A-Za-z0-9_$]+$/', $table['old']) !== 1)) {
+            // The kept table is this table's own copy.
+            if (!empty($table['old']) && (!is_string($table['old']) || preg_match('/^slbko[a-z0-9]{3}_(.+)$/sD', $table['old'], $m) !== 1 || strcasecmp($m[1], substr($table['live'], strlen((string) $wpdb->base_prefix))) !== 0)) {
                 return false;
             }
         }
@@ -357,15 +359,23 @@ final class RestoreRollback {
     }
 
     /**
+     * Deletes staging or safety-copy tables. Foreign keys between them do not matter: all of them go.
+     *
      * @param string[] $tables
+     * @return string[] Tables the database would not delete.
      */
-    public static function dropTables(array $tables): void {
+    public static function dropTables(array $tables): array {
         global $wpdb;
-        foreach ($tables as $table) {
-            if ($table !== '' && DbUtil::isInternalTable($table)) {
-                $wpdb->query('DROP TABLE IF EXISTS ' . DbUtil::ident($table)); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Identifier quoted by DbUtil::ident().
+
+        $left = array();
+        TableConstraints::withoutChecks(static function () use ($tables, $wpdb, &$left): void {
+            foreach ($tables as $table) {
+                if ($table !== '' && DbUtil::isInternalTable($table) && $wpdb->query('DROP TABLE IF EXISTS ' . DbUtil::ident($table)) === false) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Identifier quoted by DbUtil::ident().
+                    $left[] = $table;
+                }
             }
-        }
+        });
+        return $left;
     }
 
     /* ------------------------------------------------------------------ */
@@ -436,21 +446,44 @@ final class RestoreRollback {
         }
         self::prepare();
 
-        // Tables: restored ones go aside, the kept originals come back, in one atomic rename.
-        $trash = DbUtil::internalPrefix('s');
-        $pairs = array();
-        $drop  = array();
+        // Tables: restored ones go aside, the kept originals come back, in one atomic rename. A table
+        // that is gone by now (its plugin was deleted after the restore) must not stop all the others.
+        $prefix = (string) $record['basePrefix'];
+        $trash  = DbUtil::internalPrefix('s');
+        $exists = self::existingTables();
+        $pairs  = array();
+        $drop   = array();
+        $back   = 0;
+        $kept   = 0;
         foreach ((array) ($record['tables'] ?? array()) as $table) {
             $live = (string) $table['live'];
-            $away = $trash . substr($live, strlen((string) $record['basePrefix']));
-            $pairs[] = array($live, $away);
-            $drop[]  = $away;
-            if (!empty($table['old'])) {
-                $pairs[] = array((string) $table['old'], $live);
+            $old  = (string) ($table['old'] ?? '');
+            if ($old !== '') {
+                $kept++;
+                if (!$exists($old)) {
+                    continue; // Nothing to put back: what is live now stays.
+                }
+            }
+            if ($exists($live)) {
+                $away    = $trash . substr($live, strlen($prefix));
+                $pairs[] = array($live, $away);
+                $drop[]  = $away;
+            }
+            if ($old !== '') {
+                $pairs[] = array($old, $live);
+                $back++;
             }
         }
+        if ($kept > 0 && $back === 0) {
+            throw new \RuntimeException(esc_html__('The tables of the safety copy are no longer in the database, so the restore cannot be undone. Nothing was changed.', 'slice-backup'));
+        }
         self::renameTables($pairs);
-        self::dropTables($drop);
+        if ($pairs !== array()) {
+            // Tables the backup did not hold stayed in place; their foreign keys followed the tables just moved aside.
+            TableConstraints::repoint($trash, $prefix);
+            self::dropTables($drop);
+            TableConstraints::restoreNames(self::constraintNames($record), $prefix, '');
+        }
 
         // Folders: the same, one folder at a time.
         $folders = 0;
@@ -478,9 +511,44 @@ final class RestoreRollback {
         self::forget();
         wp_cache_flush();
 
-        return array('tables' => count((array) ($record['tables'] ?? array())), 'folders' => $folders);
+        return array('tables' => $back, 'folders' => $folders);
     }
 
+    /**
+     * A function that tells whether a table exists now, comparing names the way this server does.
+     *
+     * @return callable(string): bool
+     */
+    private static function existingTables(): callable {
+        global $wpdb;
+
+        $anyCase = (int) $wpdb->get_var('SELECT @@lower_case_table_names') > 0;
+        $names   = array();
+        foreach ((array) $wpdb->get_col('SHOW TABLES') as $name) {
+            $names[$anyCase ? strtolower((string) $name) : (string) $name] = true;
+        }
+        return static function (string $name) use ($names, $anyCase): bool {
+            return isset($names[$anyCase ? strtolower($name) : $name]);
+        };
+    }
+
+    /**
+     * The foreign keys of the kept tables that were given another name (only well-formed entries).
+     *
+     * @param array<string, mixed> $record
+     * @return array<int, array{table: string, temp: string, name: string}>
+     */
+    private static function constraintNames(array $record): array {
+        $names = array();
+        foreach ((array) ($record['constraints'] ?? array()) as $item) {
+            if (is_array($item) && is_string($item['table'] ?? null) && is_string($item['temp'] ?? null) && is_string($item['name'] ?? null)
+                && strpos($item['table'], (string) $record['basePrefix']) === 0 && preg_match('/^slbkc_[0-9a-f]{32}$/', $item['temp']) === 1 && $item['name'] !== '' && strlen($item['name']) <= 256
+            ) {
+                $names[] = array('table' => $item['table'], 'temp' => $item['temp'], 'name' => $item['name']);
+            }
+        }
+        return $names;
+    }
     /**
      * Ends an undo that could not move a folder. The tables are already back, so the record kept
      * (in the database that is live now) lists only the folders from this one on.
@@ -503,6 +571,7 @@ final class RestoreRollback {
      * Deletes the safety copy to free space.
      *
      * @return array{tables: int, folders: int}
+     * @throws \RuntimeException When the database would not delete some of the tables.
      */
     public static function discard(): array {
         return Job::exclusive(static fn(): array => self::discardLocked());
@@ -527,7 +596,12 @@ final class RestoreRollback {
                 $tables[] = (string) $table['old'];
             }
         }
-        self::dropTables($tables);
+        // A live table must not keep a foreign key to a table that is about to go (restores made with
+        // earlier versions left some behind).
+        if ($tables !== array() && preg_match('/^slbko[a-z0-9]{3}_/', $tables[0], $m) === 1) {
+            TableConstraints::repoint($m[0], (string) $record['basePrefix']);
+        }
+        $left = self::dropTables($tables);
 
         $folders = 0;
         foreach ((array) ($record['folders'] ?? array()) as $folder) {
@@ -539,6 +613,13 @@ final class RestoreRollback {
         self::tidy($record);
         self::forget();
 
+        if ($left !== array()) {
+            throw new \RuntimeException(esc_html(sprintf(
+                /* translators: %s: comma-separated table names. */
+                __('The safety copy was removed, but the database would not delete these tables: %s. Delete them with your host\'s database tool.', 'slice-backup'),
+                implode(', ', array_slice($left, 0, 20))
+            )));
+        }
         return array('tables' => count($tables), 'folders' => $folders);
     }
 

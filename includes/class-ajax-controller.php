@@ -514,7 +514,7 @@ final class AjaxController {
                 'account_id'       => sanitize_text_field(self::post('account_id')),
                 'path_style'       => self::flag('path_style', true),
                 'endpoint_private_ok' => self::flag('endpoint_private_ok'),
-                'path'             => sanitize_text_field(self::post('path')),
+                'path'             => Cloud::cleanPath(sanitize_key(self::post('provider')), self::post('path')),
                 'sftp_host'        => $host,
                 'sftp_port'        => $port,
                 'sftp_user'        => sanitize_text_field(self::post('sftp_user')),

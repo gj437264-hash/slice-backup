@@ -1918,6 +1918,13 @@ class MigratorEngine {
             $state['pos'] = (float) $state['pos'] + $length;
 
             $sql = self::rewriteTablePrefix($sql, $sourcePrefix, $stagePrefix);
+            if (strncmp($sql, 'CREATE TABLE `' . $stagePrefix, 14 + strlen($stagePrefix)) === 0 && strpos($sql, 'CONSTRAINT `') !== false && preg_match('/^CREATE TABLE `([^`]+)`/', $sql, $m) === 1) {
+                // The live tables still have the constraint names; they get them back after the switch-over.
+                list($sql, $renamed) = TableConstraints::stageNames($sql, $sourcePrefix . substr($m[1], strlen($stagePrefix)), $m[1]);
+                foreach ($renamed as $item) {
+                    $job->data['constraints'][$item['temp']] = array('table' => $targetPrefix . substr($m[1], strlen($stagePrefix))) + $item;
+                }
+            }
             // Only statements on staging tables may run: nothing in the bundle can touch a live table.
             // ImportGuard checks the whole statement (a list of tables, a JOIN, a SELECT, which SET),
             // not just its first table name.
@@ -2401,13 +2408,20 @@ class MigratorEngine {
             RestoreGuard::begin($job);
             // Only one safety copy is kept: the previous restore's copy makes room for this one.
             if (RestoreRollback::load() !== null) {
-                $old = RestoreRollback::discard();
-                RestoreLog::add($job, RestoreLog::ACTION, sprintf(
-                    /* translators: 1: number of tables, 2: number of folders. */
-                    __('The safety copy from the previous restore was deleted (%1$d tables, %2$d folders); this restore keeps a new one.', 'slice-backup'),
-                    $old['tables'],
-                    $old['folders']
-                ));
+                try {
+                    $old = RestoreRollback::discard();
+                    RestoreLog::add($job, RestoreLog::ACTION, sprintf(
+                        /* translators: 1: number of tables, 2: number of folders. */
+                        __('The safety copy from the previous restore was deleted (%1$d tables, %2$d folders); this restore keeps a new one.', 'slice-backup'),
+                        $old['tables'],
+                        $old['folders']
+                    ));
+                } catch (\RuntimeException $e) {
+                    if (RestoreRollback::load() !== null) {
+                        throw $e; // It is still in use (an undo is running), so it cannot make room.
+                    }
+                    $job->warnings[] = Plugin::errorText($e); // Leftover tables: no reason to stop this restore.
+                }
             }
             // One unguessable, web-denied folder per restore holds the replaced plugin and
             // theme folders, so old (possibly vulnerable) code is never left at a path
@@ -2536,6 +2550,7 @@ class MigratorEngine {
                 $job->data['dbRestored'] = true;
                 $job->data['swapped']    = true;
                 wp_cache_flush();
+                self::settleConstraints($job, $state);
                 $replaced = count(array_filter($state['tables'], static function ($t): bool {
                     return $t['old'] !== null;
                 }));
@@ -2573,12 +2588,41 @@ class MigratorEngine {
                 'oldPrefix'  => (string) ($state['oldPrefix'] ?? ''),
                 'tables'     => (array) ($state['tables'] ?? array()),
                 'folders'    => $folders,
+                'constraints' => (array) ($state['constraints'] ?? array()),
             ));
             RestoreLog::add($job, RestoreLog::INFO, 'Safety copy recorded: "Undo this restore" on the Restore tab (or wp slice-backup rollback) puts the previous database, plugins and themes back.');
         }
         $job->data['swapped'] = true;
         self::setProgress($job, self::stepLabel('swap'), 1.0);
         return true;
+    }
+
+    /**
+     * After the tables were switched over: foreign keys get their own names back, and point at the
+     * live tables. Nothing here can undo or stop the restore; what does not work is reported.
+     *
+     * @param array<string, mixed> $state The swap step's state.
+     */
+    private static function settleConstraints(Job $job, array &$state): void {
+        $live = (string) $job->data['targetPrefix'];
+        try {
+            $names = TableConstraints::restoreNames(array_values((array) ($job->data['constraints'] ?? array())), $live, (string) $state['oldPrefix']);
+            // Live tables the backup does not hold, and restored tables whose target it does not hold.
+            $failed = array_merge($names['failed'], TableConstraints::repoint((string) $state['oldPrefix'], $live), TableConstraints::repoint((string) $job->data['stagePrefix'], $live));
+
+            $state['constraints'] = $names['changed'];
+        } catch (\Throwable $e) {
+            $failed = array(Plugin::errorText($e));
+        }
+        if ($failed !== array()) {
+            $note = sprintf(
+                /* translators: %s: comma-separated names of foreign keys. */
+                __('These foreign keys of plugin tables could not be updated after the restore, so the plugins that use them may not save new data: %s', 'slice-backup'),
+                implode(', ', array_slice(array_unique($failed), 0, 10))
+            );
+            $job->warnings[] = $note;
+            RestoreLog::add($job, RestoreLog::WARNING, $note);
+        }
     }
 
     /**
@@ -2932,7 +2976,10 @@ class MigratorEngine {
                 }
                 Verifier::recordRun(array('origin' => $job->origin, 'bundle' => $name, 'level' => $verifyLevel, 'remote' => !empty($job->data['uploaded'])));
 
-                if ($job->origin === 'schedule') {
+                if ($verifyLevel === 'failed') {
+                    // Nothing is rotated out for a backup that may not be usable.
+                    $result['deletedOldBundles'] = array();
+                } elseif ($job->origin === 'schedule') {
                     $result['deletedOldBundles'] = Retention::applySchedule();
                 } elseif ($job->origin !== 'pre_update') { // A recovery point is rotated by PreUpdate::prune(), not by the manual-backup rule.
                     $result['deletedOldBundles'] = Storage::applyRetention((int) Plugin::settings()['retention_count'], $name);
@@ -2950,6 +2997,9 @@ class MigratorEngine {
 
                 $job->data['result'] = $result;
                 self::cleanupWork($job, false);
+                if ($job->origin !== 'pre_update') {
+                    SystemCheck::webAccessProbe(); // Tested again at most every 12 hours; the health summary shows the result.
+                }
                 if ($job->origin === 'schedule') {
                     Notifier::backupResult(true, $job, $result);
                 }
@@ -3015,6 +3065,7 @@ class MigratorEngine {
                 break;
 
             case 'upload':
+                Verifier::markUploaded((string) $job->data['name']);
                 $job->data['result'] = array('success' => true, 'bundleFile' => $job->data['name'], 'uploaded' => true);
                 break;
 

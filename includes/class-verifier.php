@@ -628,6 +628,40 @@ final class Verifier {
     }
 
     /**
+     * The backups in the history by file name, newest first.
+     *
+     * @return array<string, array{level: string, remote: bool, time: int}>
+     */
+    public static function history(): array {
+        $runs = get_site_option(self::OPTION_RUNS, array());
+        $list = array();
+        foreach (is_array($runs) ? $runs : array() as $run) {
+            $name = is_array($run) ? (string) ($run['bundle'] ?? '') : '';
+            if ($name !== '' && !empty($run['ok']) && !isset($list[$name])) {
+                $list[$name] = array('level' => (string) ($run['level'] ?? 'none'), 'remote' => !empty($run['remote']), 'time' => (int) ($run['time'] ?? 0));
+            }
+        }
+        return $list;
+    }
+
+    /**
+     * Notes in the history that a backup was uploaded to cloud storage later.
+     */
+    public static function markUploaded(string $bundle): void {
+        $runs = get_site_option(self::OPTION_RUNS, array());
+        if (!is_array($runs)) {
+            return;
+        }
+        foreach ($runs as $i => $run) {
+            if (is_array($run) && ($run['bundle'] ?? '') === $bundle && empty($run['remote'])) {
+                $runs[$i]['remote'] = true;
+                self::saveRuns($runs);
+                return;
+            }
+        }
+    }
+
+    /**
      * Adds a backup run to the history (newest first, capped).
      *
      * @param array<string, mixed> $run
@@ -645,7 +679,13 @@ final class Verifier {
         $runs = get_site_option(self::OPTION_RUNS, array());
         $runs = is_array($runs) ? $runs : array();
         array_unshift($runs, $clean);
-        $runs = array_slice($runs, 0, self::MAX_RUNS);
+        self::saveRuns(array_slice($runs, 0, self::MAX_RUNS));
+    }
+
+    /**
+     * @param array<int, mixed> $runs
+     */
+    private static function saveRuns(array $runs): void {
         if (is_multisite()) {
             update_site_option(self::OPTION_RUNS, $runs);
         } else {

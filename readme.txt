@@ -81,7 +81,7 @@ Get an email after every scheduled backup or only when one fails, or send a JSON
 = Security =
 
 * Only administrators can use Slice Backup (on Multisite, only Super Admins). Admin requests check the capability and a nonce.
-* Bundles get long random names in a folder with a random name. Direct web access is blocked on Apache and IIS. On servers such as Nginx, the System tab tests access and shows the rule to add.
+* Bundles get long random names in a folder with a random name. Direct web access is blocked on Apache and IIS. On servers such as Nginx, the System tab tests access and shows the rule to add, or you can keep the backups outside the website with `SLICE_BACKUP_DIR` (see the FAQ).
 * The bundle holds only a short summary of wp-config.php with non-secret settings. Security keys, salts and the database user name and password are never copied, and a restore never applies wp-config.php.
 * Archives are checked for path traversal (Zip Slip) before extraction.
 
@@ -153,6 +153,8 @@ After a backup is created, Slice Backup reads it back and checks that the archiv
 = Where are backups stored? =
 
 Temporary backup files are stored in `wp-content/uploads/slice-backup-temp/`, inside a folder with a random name. If cloud storage is configured, copies are also stored in your configured cloud bucket or storage account.
+
+To keep them outside the website, create a folder that no website serves and PHP can write to, and add its full path to `wp-config.php`: `define( 'SLICE_BACKUP_DIR', '/home/me/backups' );`. Existing backups are moved there when the server can do it in one step; otherwise the System tab tells you which files to move.
 
 = Will I be logged out after a restore? =
 
@@ -234,6 +236,14 @@ Security release: storage endpoints, SFTP, the webhook and encrypted backups.
 * Fixed: sites with a database connection in latin1, or another character set than UTF-8, lost accented and other special characters in backups and restores. Backups that earlier versions made on such a site cannot be repaired: make a new one.
 * A backup now counts the rows of each table (up to 500,000 rows). If some could not be read, the backup is marked "Verified (partial)" and the tables are named. WP-CLI now also prints the warnings of a backup or restore.
 * Fixed: with recovery points before updates turned on, none was made before a WordPress core update.
+* Fixed: restoring over a site with plugin tables that use foreign keys could leave a table out and stop the plugin from saving new data. Foreign keys and CHECK constraints are now restored, and tables the backup does not hold keep pointing at the live tables.
+* Fixed: "Undo this restore" failed completely when one table had been removed since (for example by deleting a plugin), and was not offered at all when a table name contained a character such as a hyphen.
+* Fixed: a crafted backup could replace this site's own Slice Backup settings by writing their name with an invisible or accented character.
+* Fixed: automatic clean-up could delete backups it should keep: manual backups and recovery points of a site with "-auto-" in its address, scheduled backups uploaded from another site, backups of another site in the same cloud folder, and the last good cloud copy after a failed backup. New backups carry a short mark of the site that made them. Scheduled backups that earlier versions stored in the cloud are only cleaned up when they are in this site's backup history; delete older ones by hand.
+* Fixed: an SFTP or Dropbox upload that was interrupted at its very end could be reported as finished although the file was damaged or missing.
+* Fixed: for SFTP, "Test connection" used a folder starting with "/" as a full path, but backups left the "/" out. Both now use the folder as you type it. If you typed a full path before, your backups are in a folder of that name inside the login folder: check the folder under Settings and save it again.
+* The Home tab no longer says a copy is in cloud storage when backups are not uploaded, and it warns when the web server would hand out backups to anyone who has their address.
+* New: set `SLICE_BACKUP_DIR` in `wp-config.php` to keep backups in a folder outside the website.
 * Fixed: starting "Undo this restore" again while it was still running could delete the original plugin or theme folders. Undo, deleting the safety copy and starting a job can no longer overlap.
 * Fixed: site-to-site transfer to a site with plain permalinks was refused as an invalid signature. Update the receiving site.
 * Fixed: a crafted translation file (.l10n.php) in a backup could carry PHP that ran, even when only Translations were restored. A translation file is now copied only when it is plain data. Plural translation files that WordPress writes, which were wrongly left out before, are restored.

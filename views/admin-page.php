@@ -215,7 +215,7 @@ $slice_backup_problems = array_filter(
         $slice_backup_tasks = array(
             'checks'   => array(empty($slice_backup_problems), __('Server checks passed', 'slice-backup'), __('Open the checks', 'slice-backup'), 'system', ''),
             'backup'   => array($slice_backup_home['state'] !== 'none', __('Create your first backup', 'slice-backup'), __('Create a backup', 'slice-backup'), 'export', ''),
-            'offsite'  => array((bool) $view['cloudReady'], __('Keep a copy somewhere else: download one, or add cloud storage', 'slice-backup'), __('Set up cloud storage', 'slice-backup'), 'settings', 'slicebk-set-cloud'),
+            'offsite'  => array(($slice_backup_home_rows['storage']['status'] ?? '') === 'ok', __('Keep a copy somewhere else: download one, or add cloud storage', 'slice-backup'), __('Set up cloud storage', 'slice-backup'), 'settings', 'slicebk-set-cloud'),
             'schedule' => array(!empty($view['settings']['schedule']['enabled']), __('Turn on scheduled backups', 'slice-backup'), __('Set up a schedule', 'slice-backup'), 'settings', 'slicebk-set-schedule'),
         );
         ?>
@@ -1177,6 +1177,7 @@ $slice_backup_problems = array_filter(
                 <label class="slicebk-field">
                     <span class="slicebk-field__label" id="slicebk-cloud-path-label"><?php esc_html_e('Folder', 'slice-backup'); ?></span>
                     <input type="text" name="path" value="<?php echo esc_attr($slice_backup_cloud['path']); ?>">
+                    <small class="slicebk-field__help" data-cloud-kind="sftp" hidden><?php esc_html_e('Starting with / it is a full path on the server, for example /home/me/backups. Without it, the folder is inside the folder you land in after login. Choose one that no website serves.', 'slice-backup'); ?></small>
                 </label>
 
                 <div class="slicebk-stack">

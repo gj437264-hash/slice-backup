@@ -21,6 +21,23 @@ if (!defined('ABSPATH')) {
  * Database utility helpers.
  */
 final class DbUtil {
+    /** Every option this plugin keeps, on any version. A bundle's copy of them is never used. */
+    public const OWN_OPTIONS = array(
+        'slice_backup_settings',
+        'slice_backup_last_report',
+        'slice_backup_db_version',
+        'slice_backup_lock',
+        'slice_backup_schedule_last',
+        'slice_backup_retention_error',
+        'slice_backup_rollback',
+        'slice_backup_runs',
+        'slice_backup_preupdate_last',
+        'slice_backup_urlcheck',
+        'slice_backup_redirects',
+        'slice_backup_redirect_paths',
+        'slice_backup_encrypted_names',
+    );
+
     /** @var array<string, array<int, array{name: string, type: string, generated: bool}>> Column lists read during this request. */
     private static $columnCache = array();
 
@@ -317,7 +334,12 @@ final class DbUtil {
      * whatever a bundle holds under those names. A bundle comes from another site, or from an
      * attacker: its copy of these options must never replace the live ones.
      *
+     * A name can be written so that it does not start with "slice_backup_" but the database still
+     * treats it as the same name (an invisible character in front, a letter with an accent). Such
+     * rows are removed too, and the result is checked before anything goes live.
+     *
      * @param string $stagePrefix Prefix of the staging tables.
+     * @throws \RuntimeException When this site's own options could not be kept.
      */
     public static function carryOwnOptions(string $stagePrefix): void {
         global $wpdb;
@@ -329,21 +351,76 @@ final class DbUtil {
         // Live table, staged table, name column, columns copied. Fixed strings, never request data.
         $sets = array();
         foreach (self::optionsTables($base) as $live) {
-            $sets[] = array($live, $stagePrefix . substr($live, strlen($base)), 'option_name', 'option_name, option_value, autoload');
+            $sets[] = array($live, $stagePrefix . substr($live, strlen($base)), 'option_name', 'option_name, option_value, autoload', 'option_id');
         }
         if (is_multisite()) {
-            $sets[] = array($base . 'sitemeta', $stagePrefix . 'sitemeta', 'meta_key', 'site_id, meta_key, meta_value');
+            $sets[] = array($base . 'sitemeta', $stagePrefix . 'sitemeta', 'meta_key', 'site_id, meta_key, meta_value', 'meta_id');
         }
 
         $staged = self::tables($stagePrefix);
         foreach ($sets as $set) {
-            list($live, $stage, $name, $columns) = $set;
+            list($live, $stage, $name, $columns, $id) = $set;
             if (!in_array($stage, $staged, true)) {
                 continue;
             }
-            $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE {$name} LIKE %s", $stage, $like)); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Column names are fixed strings above.
-            $wpdb->query($wpdb->prepare("INSERT INTO %i ({$columns}) SELECT {$columns} FROM %i WHERE {$name} LIKE %s AND {$name} NOT LIKE %s", $stage, $live, $like, $notNon)); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Column names are fixed strings above.
+            $ok  = $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE {$name} LIKE %s", $stage, $like)) !== false; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Column names are fixed strings above.
+            $ok  = $ok && self::removeLookalikes($stage, $name, $id);
+            $ok  = $ok && $wpdb->query($wpdb->prepare("INSERT INTO %i ({$columns}) SELECT {$columns} FROM %i WHERE {$name} LIKE %s AND {$name} NOT LIKE %s", $stage, $live, $like, $notNon)) !== false; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Column names are fixed strings above.
+            // The staged table must now hold no other row the database takes for one of these names.
+            if (!$ok || array_diff(self::ownNames($stage, $name), self::ownNames($live, $name, $like)) !== array()) {
+                throw new \RuntimeException(esc_html__('This site\'s own Slice Backup settings could not be carried over to the restored database, so the restore was stopped. Nothing on the live site was changed.', 'slice-backup'));
+            }
         }
+    }
+
+    /**
+     * Removes rows from a staged options table whose name the database, or a reader, would take for one
+     * of this plugin's options.
+     */
+    private static function removeLookalikes(string $table, string $name, string $id): bool {
+        global $wpdb;
+
+        $marks = implode(', ', array_fill(0, count(self::OWN_OPTIONS), '%s'));
+        self::skipTextCheck();
+        if ($wpdb->query($wpdb->prepare("DELETE FROM %i WHERE {$name} IN ({$marks})", array_merge(array($table), self::OWN_OPTIONS))) === false) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, PluginCheck.Security.DirectDB.UnescapedDBParameter -- A fixed column name, and one %s per option name.
+            return false;
+        }
+
+        // Names with anything but printable ASCII in them (few, usually none).
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT {$id} AS id, {$name} AS name FROM %i WHERE HEX({$name}) NOT REGEXP %s", $table, '^([2-6][0-9A-F]|7[0-9A-E])*$'), ARRAY_A); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Column names are fixed strings.
+        if (!is_array($rows) || $wpdb->last_error !== '') {
+            return false;
+        }
+        foreach ($rows as $row) {
+            $plain = strtolower((string) preg_replace('/[^\x21-\x7E]+/', '', (string) $row['name']));
+            if (preg_match('/^(?:_(?:site_)?transient_(?:timeout_)?)?slice_backup_/', $plain) === 1
+                && $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE {$id} = %s", $table, (string) $row['id'])) === false) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- A fixed column name.
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * The names an options table holds that the database considers equal to this plugin's option names.
+     *
+     * @param string $like Only names that also match this pattern ('' = all).
+     * @return string[]
+     */
+    private static function ownNames(string $table, string $name, string $like = ''): array {
+        global $wpdb;
+
+        $marks = implode(', ', array_fill(0, count(self::OWN_OPTIONS), '%s'));
+        $sql   = $wpdb->prepare("SELECT {$name} FROM %i WHERE {$name} IN ({$marks})", array_merge(array($table), self::OWN_OPTIONS)); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- A fixed column name, and one %s per option name.
+        if ($like !== '') {
+            $sql .= $wpdb->prepare(" AND {$name} LIKE %s", $like); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- A fixed column name.
+        }
+        $names = array_map('strval', (array) $wpdb->get_col($sql)); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Prepared above.
+        if ($wpdb->last_error !== '') {
+            $names[] = $table; // Never equal to the other table's answer.
+        }
+        sort($names);
+        return $names;
     }
 
     /**

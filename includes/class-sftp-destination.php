@@ -211,9 +211,54 @@ final class SftpDestination implements Destination {
         }
     }
 
+    /** Bytes compared at the start and at the end of a finished upload. */
+    private const SAMPLE = 65536;
+
+    /**
+     * Whether a file on the server has the size of the local one, and the same first and last 64 KB.
+     * Null when the server does not tell the size. An account that may write but not read is fine:
+     * then only the size is compared.
+     */
+    private static function isSameFile(\phpseclib3\Net\SFTP $sftp, string $remote, string $local): ?bool {
+        $size = Storage::filesize($local);
+        $sftp->clearStatCache();
+        $found = $sftp->filesize($remote);
+        if (!is_numeric($found)) {
+            return null;
+        }
+        if ((float) $found !== $size) {
+            return false;
+        }
+        $handle = fopen($local, 'rb'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+        if (!$handle) {
+            return false;
+        }
+        try {
+            foreach (array(0.0, max(0.0, $size - self::SAMPLE)) as $offset) {
+                $length = (int) min((float) self::SAMPLE, $size - $offset);
+                if ($length < 1) {
+                    continue;
+                }
+                Crypto::seek($handle, $offset);
+                $data = (string) fread($handle, $length); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread
+                $there = $sftp->get($remote, false, (int) $offset, $length);
+                if (!is_string($there)) {
+                    break; // Not allowed to read.
+                }
+                if (strlen($data) !== $length || $there !== $data) {
+                    return false;
+                }
+            }
+        } finally {
+            fclose($handle); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+        }
+        return true;
+    }
+
     public function uploadStep(string $path, string $filename, array &$state, float $deadline): bool {
-        $size = Storage::filesize($path);
-        $part = $this->remote($filename . '.part');
+        $size  = Storage::filesize($path);
+        $part  = $this->remote($filename . '.part');
+        $final = $this->remote($filename);
 
         if (empty($state['started'])) {
             $this->ensureDir($this->connect());
@@ -222,11 +267,36 @@ final class SftpDestination implements Destination {
             // Trust what actually arrived on the server (the last request may have died after writing).
             $remoteSize = $this->run(
                 static function ($sftp) use ($part) {
+                    $sftp->clearStatCache();
                     return $sftp->filesize($part);
                 }
             );
             if (is_numeric($remoteSize)) {
                 $state['offset'] = min((float) $remoteSize, $size);
+            } else {
+                // No partial file: the last request may have finished the upload before it could say so.
+                $done = $this->run(
+                    static function ($sftp) use ($final, $path): ?bool {
+                        return self::isSameFile($sftp, $final, $path);
+                    }
+                );
+                if ($done === true) {
+                    $state['offset'] = $size;
+                    return true;
+                }
+                $listed = $this->run(
+                    function ($sftp) use ($part): bool {
+                        return in_array(basename($part), (array) $sftp->nlist($this->dir), true);
+                    }
+                );
+                if (!$listed) {
+                    // Writing on from the old position would leave a file with an empty start: begin again.
+                    $state['restarts'] = (int) ($state['restarts'] ?? 0) + 1;
+                    if ($state['restarts'] > 3) {
+                        throw new \RuntimeException(esc_html__('The partly uploaded file keeps disappearing from the SFTP server. Check whether something on that server deletes new files.', 'slice-backup'));
+                    }
+                    $state['offset'] = 0.0;
+                }
             }
         }
 
@@ -265,18 +335,26 @@ final class SftpDestination implements Destination {
             return false;
         }
 
-        $final = $this->remote($filename);
-        $this->run(
-            static function ($sftp) use ($part, $final): bool {
-                if ($sftp->file_exists($final)) {
-                    $sftp->delete($final);
+        // This can run a second time when the connection dropped: by then the rename may have worked.
+        $complete = $this->run(
+            static function ($sftp) use ($part, $final, $path): bool {
+                $moved = false;
+                $sftp->clearStatCache();
+                if ($sftp->file_exists($part) || self::isSameFile($sftp, $final, $path) !== true) {
+                    if ($sftp->file_exists($final)) {
+                        $sftp->delete($final);
+                    }
+                    if (!$sftp->rename($part, $final)) {
+                        throw new \RuntimeException(esc_html__('The upload finished but the file could not be renamed on the SFTP server.', 'slice-backup'));
+                    }
+                    $moved = true;
                 }
-                if (!$sftp->rename($part, $final)) {
-                    throw new \RuntimeException(esc_html__('The upload finished but the file could not be renamed on the SFTP server.', 'slice-backup'));
-                }
-                return true;
+                return self::isSameFile($sftp, $final, $path) ?? $moved;
             }
         );
+        if (!$complete) {
+            throw new \RuntimeException(esc_html__('The file on the SFTP server does not match the backup after the upload. Upload it again.', 'slice-backup'));
+        }
         return true;
     }
 
