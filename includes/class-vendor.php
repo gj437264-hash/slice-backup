@@ -2,7 +2,7 @@
 /**
  * Loads bundled third-party libraries only when they are needed.
  *
- * vendor/phpseclib               phpseclib 3.0.58 (MIT) - SSH/SFTP.
+ * vendor/phpseclib               phpseclib 3.0.60 (MIT) - SSH/SFTP.
  * vendor/constant_time_encoding  paragonie/constant_time_encoding 2.8.2 (MIT) - phpseclib dependency.
  *
  * @package SliceBackup
