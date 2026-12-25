@@ -132,6 +132,9 @@ final class CliCommand {
                 \WP_CLI::log($level === 'verified' ? 'Verified.' : 'Verified (partial): some checks could not run.');
             }
         }
+        foreach ($job->warnings as $warning) {
+            \WP_CLI::warning((string) $warning);
+        }
         foreach ($result['deletedOldBundles'] as $old) {
             \WP_CLI::log('Removed old bundle (retention setting): ' . $old);
         }
@@ -232,6 +235,9 @@ final class CliCommand {
         }
         if (!empty($result['summary']['skippedEntries'])) {
             \WP_CLI::warning(sprintf('%d damaged archive entries were skipped.', count($result['summary']['skippedEntries'])));
+        }
+        foreach ($job->warnings as $warning) {
+            \WP_CLI::warning((string) $warning);
         }
 
         \WP_CLI::success('Restore finished.');

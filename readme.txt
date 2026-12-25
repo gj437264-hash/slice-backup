@@ -232,7 +232,7 @@ Security release: storage endpoints, SFTP, the webhook and encrypted backups.
 * Fixed: backups could leave out rows, or change values, in tables with an unusual primary key (ENUM, SET, FLOAT, very large unsigned numbers, or a key column named "b") and in BIT, FLOAT, invisible and generated columns. WordPress's own tables were not affected. Make a new backup if a plugin on your site uses such tables.
 * Fixed: rows of several megabytes that hold binary data could be left out of a restore.
 * Fixed: sites with a database connection in latin1, or another character set than UTF-8, lost accented and other special characters in backups and restores. Backups that earlier versions made on such a site cannot be repaired: make a new one.
-* A backup now counts the rows of each table (up to 500,000 rows). If some could not be read, the backup is marked "Verified (partial)" and the tables are named.
+* A backup now counts the rows of each table (up to 500,000 rows). If some could not be read, the backup is marked "Verified (partial)" and the tables are named. WP-CLI now also prints the warnings of a backup or restore.
 * Fixed: with recovery points before updates turned on, none was made before a WordPress core update.
 * Fixed: starting "Undo this restore" again while it was still running could delete the original plugin or theme folders. Undo, deleting the safety copy and starting a job can no longer overlap.
 * Fixed: site-to-site transfer to a site with plain permalinks was refused as an invalid signature. Update the receiving site.
