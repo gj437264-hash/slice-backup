@@ -51,6 +51,8 @@ final class PreUpdate {
 
     public static function init(): void {
         add_filter('upgrader_pre_install', array(__CLASS__, 'beforeInstall'), 10, 2);
+        // WordPress does not run "upgrader_pre_install" for its own updates.
+        add_filter('upgrader_pre_download', array(__CLASS__, 'beforeCoreDownload'), 10, 3);
     }
 
     public static function enabled(): bool {
@@ -82,6 +84,23 @@ final class PreUpdate {
             self::note('failed', Plugin::errorText($e), '', '');
         }
         return $response;
+    }
+
+    /**
+     * Filter on "upgrader_pre_download": the last hook before WordPress replaces its own files.
+     * Acts only on a core update and always returns the reply unchanged. A package that is
+     * downloaded again in the same request (a rollback) does not make a second recovery point.
+     *
+     * @param mixed  $reply    False, or what an earlier filter answered.
+     * @param string $package  Address of the package.
+     * @param mixed  $upgrader The upgrader that is running.
+     * @return mixed
+     */
+    public static function beforeCoreDownload($reply, $package = '', $upgrader = null) {
+        if (!is_wp_error($reply) && $upgrader instanceof \Core_Upgrader) {
+            self::beforeInstall(true, array('type' => 'core', 'action' => 'update'));
+        }
+        return $reply;
     }
 
     /**
@@ -133,7 +152,8 @@ final class PreUpdate {
         }
         self::$handled[$key] = true;
 
-        $label = $target['type'] . ' ' . $target['slug'];
+        $name  = $target['type'] === 'core' ? 'core' : $target['type'] . '-' . $target['slug'];
+        $label = $target['type'] === 'core' ? 'WordPress' : $target['type'] . ' ' . $target['slug'];
         if (Job::active() !== null) {
             self::note('skipped', __('Another backup or restore was running.', 'slice-backup'), '', $label);
             return;
@@ -178,7 +198,7 @@ final class PreUpdate {
             'include_themes'     => $target['type'] === 'theme',
             'only_plugins'       => $target['type'] === 'plugin' ? array($target['slug']) : array(),
             'only_themes'        => $target['type'] === 'theme' ? array($target['slug']) : array(),
-            'file_label'         => 'preupdate-' . $target['type'] . '-' . $target['slug'],
+            'file_label'         => 'preupdate-' . $name,
             'exclude_spam'       => true,
             'exclude_transients' => true,
             'encrypt'            => !empty($settings['encryption']['by_default']) && Plugin::storedPassphrase() !== '',

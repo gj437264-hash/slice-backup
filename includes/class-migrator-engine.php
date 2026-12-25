@@ -1384,6 +1384,15 @@ class MigratorEngine {
                 self::remember($file, $state);
                 if ($done) {
                     $job->data['dbTables'] = count($state['tables']);
+                    $short                 = array_map('strval', (array) ($state['short'] ?? array()));
+                    if ($short !== array()) {
+                        $job->data['dbShort'] = count($short);
+                        $job->warnings[]      = sprintf(
+                            /* translators: %s: comma-separated table names. */
+                            __('Not every row of these database tables could be read, so this backup does not hold all of their data: %s', 'slice-backup'),
+                            implode(', ', array_slice($short, 0, 20))
+                        );
+                    }
                 }
                 $total = max(1, count($state['tables']));
                 self::setProgress(
@@ -1680,7 +1689,7 @@ class MigratorEngine {
 
             case 'extract':
                 $inspector = new CompatibilityInspector();
-                $done      = $inspector->extractStep((string) $job->data['zip'], (string) $job->data['extract'], $state, $deadline);
+                $done      = $inspector->extractStep((string) $job->data['zip'], (string) $job->data['extract'], $state, $deadline, !empty($job->options['allowDamaged']));
                 $total     = max(1, (int) ($state['total'] ?? 1));
                 self::setProgress(
                     $job,
@@ -1691,6 +1700,22 @@ class MigratorEngine {
                 );
                 if ($done) {
                     $job->data['summary']['skippedEntries'] = (array) $state['skipped'];
+                    $damaged = array_map('strval', (array) ($state['damaged'] ?? array()));
+                    if ($damaged !== array()) {
+                        $note = sprintf(
+                            /* translators: 1: number of files, 2: comma-separated file names. */
+                            _n(
+                                '%1$d file in this backup does not match its checksum and is restored anyway because you chose to restore a damaged backup: %2$s',
+                                '%1$d files in this backup do not match their checksums and are restored anyway because you chose to restore a damaged backup: %2$s',
+                                count($damaged),
+                                'slice-backup'
+                            ),
+                            count($damaged),
+                            implode(', ', array_slice($damaged, 0, 10))
+                        );
+                        $job->warnings[] = $note;
+                        RestoreLog::add($job, RestoreLog::WARNING, $note, array('files' => array_slice($damaged, 0, 50)));
+                    }
                     $manifestFile = $job->data['extract'] . '/bundle.json';
                     if (is_file($manifestFile) && filesize($manifestFile) > Verifier::MAX_MANIFEST_BYTES) {
                         // The details file is kept in the job's state and read on every request: a huge one is not a real bundle.
@@ -1715,7 +1740,10 @@ class MigratorEngine {
                 return true;
 
             case 'import':
-                return self::importStep($job, $state, $deadline);
+                // The dump is utf8mb4; this site's own connection may not be.
+                return DbUtil::withUtf8mb4(static function () use ($job, &$state, $deadline): bool {
+                    return self::importStep($job, $state, $deadline);
+                });
 
             case 'replace':
                 return self::replaceStep($job, $state, $deadline);
@@ -1924,7 +1952,12 @@ class MigratorEngine {
                 $state['keyless'] = stripos($sql, 'PRIMARY KEY') === false && stripos($sql, 'UNIQUE') === false;
             }
 
-            $wpdb->check_current_query = false;
+            if ($isDdl) {
+                DbUtil::flushSchemaCache();
+            }
+            if (preg_match('/^(?:INSERT INTO|UPDATE) `([^`]+)`/', $sql, $m) === 1 && DbUtil::isStorableText($sql, $m[1])) {
+                DbUtil::skipTextCheck();
+            }
             if ($wpdb->query($sql) === false) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Restoring runs the statements of the bundle's own SQL dump (values escaped when it was written). Only administrators can start a restore.
                 $error = (string) $wpdb->last_error;
                 if (!empty($state['afterCrash']) && stripos($error, 'Duplicate entry') !== false) {
@@ -2703,6 +2736,7 @@ class MigratorEngine {
             $failed,
             array(
                 'hasDb'     => in_array('dump', $job->steps, true),
+                'dbShort'   => !empty($job->data['dbShort']),
                 'encrypted' => $encrypted,
                 'skipped'   => (int) ($pre['skipped'] ?? 0),
                 'remote'    => $remote,
@@ -2732,6 +2766,9 @@ class MigratorEngine {
         $messages = array();
         foreach ($failed as $item) {
             $messages[] = Verifier::describe((string) ($item['code'] ?? ''));
+        }
+        if (!empty($job->data['dbShort'])) {
+            $messages[] = Verifier::describe('rows_missing');
         }
         $job->data['verification'] = array(
             'level'    => $result['level'],

@@ -148,7 +148,7 @@ Yes, under Settings > Before updates (off by default). When WordPress is about t
 
 = What does "Verified" mean? =
 
-After a backup is created, Slice Backup reads it back and checks that the archive is complete: its structure, every file against its stored checksum, the end of the database file, the encrypted data (decrypted in memory only), and the size of the copy in cloud storage. A backup is marked **Verified**, **Verified (partial)** when something could not be checked (for example very large files, or a cloud copy that could not be confirmed), or **Verification failed**. A failed backup is kept, not deleted, and the newest verified backup is never removed by rotation. Verification shows that the file is intact; it does not test a restore on this server. You can turn it off under Settings > General.
+After a backup is created, Slice Backup reads it back and checks that the archive is complete: its structure, every file against its stored checksum, the end of the database file, the encrypted data (decrypted in memory only), and the size of the copy in cloud storage. A backup is marked **Verified**, **Verified (partial)** when something could not be checked or read (for example very large files, a cloud copy that could not be confirmed, or a database table with rows that could not be read), or **Verification failed**. A failed backup is kept, not deleted, and the newest verified backup is never removed by rotation. Verification shows that the file is intact; it does not test a restore on this server. You can turn it off under Settings > General.
 
 = Where are backups stored? =
 
@@ -228,6 +228,12 @@ Actions: `slice_backup_before_export`, `slice_backup_after_export`, `slice_backu
 
 = 2.4.0 =
 Security release: storage endpoints, SFTP, the webhook and encrypted backups.
+* Fixed: a damaged backup file could be restored over the site and reported as successful. Every file is now compared with the size and checksum stored in the backup while it is unpacked. A damaged file stops the restore before anything on the live site is changed, unless you tick "Restore even if the backup looks damaged" (WP-CLI: `--allow-damaged`); the damaged files are then named in the report.
+* Fixed: backups could leave out rows, or change values, in tables with an unusual primary key (ENUM, SET, FLOAT, very large unsigned numbers, or a key column named "b") and in BIT, FLOAT, invisible and generated columns. WordPress's own tables were not affected. Make a new backup if a plugin on your site uses such tables.
+* Fixed: rows of several megabytes that hold binary data could be left out of a restore.
+* Fixed: sites with a database connection in latin1, or another character set than UTF-8, lost accented and other special characters in backups and restores. Backups that earlier versions made on such a site cannot be repaired: make a new one.
+* A backup now counts the rows of each table (up to 500,000 rows). If some could not be read, the backup is marked "Verified (partial)" and the tables are named.
+* Fixed: with recovery points before updates turned on, none was made before a WordPress core update.
 * Fixed: starting "Undo this restore" again while it was still running could delete the original plugin or theme folders. Undo, deleting the safety copy and starting a job can no longer overlap.
 * Fixed: site-to-site transfer to a site with plain permalinks was refused as an invalid signature. Update the receiving site.
 * Fixed: a crafted translation file (.l10n.php) in a backup could carry PHP that ran, even when only Translations were restored. A translation file is now copied only when it is plain data. Plural translation files that WordPress writes, which were wrongly left out before, are restored.

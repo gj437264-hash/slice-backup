@@ -89,10 +89,14 @@ class CompatibilityInspector {
      * Resumable extraction. Validates every entry name on the first call, then extracts
      * entries until the deadline. Returns true when finished.
      *
+     * Every file is compared with the size and CRC-32 checksum the archive holds for it: PHP's zip
+     * stream does not report a damaged file by itself. A damaged file stops the unpacking, unless
+     * $allowDamaged is set; it is then kept as it is and listed in $state['damaged'].
+     *
      * @param array<string, mixed> $state
-     * @throws \RuntimeException On unsafe archives or disk errors.
+     * @throws \RuntimeException On unsafe or damaged archives and on disk errors.
      */
-    public function extractStep(string $zipPath, string $targetDir, array &$state, float $deadline): bool {
+    public function extractStep(string $zipPath, string $targetDir, array &$state, float $deadline, bool $allowDamaged = false): bool {
         $zip  = new \ZipArchive();
         $code = $zip->open($zipPath);
         if ($code !== true) {
@@ -129,7 +133,7 @@ class CompatibilityInspector {
                     $declared += is_array($stat) ? (float) $stat['size'] : 0.0;
                 }
                 self::assertRoomToUnpack($declared, $targetDir);
-                $state = array('validated' => true, 'index' => 0, 'total' => $count, 'skipped' => array());
+                $state = array('validated' => true, 'index' => 0, 'total' => $count, 'skipped' => array(), 'damaged' => array());
             }
 
             $first = true;
@@ -153,24 +157,28 @@ class CompatibilityInspector {
                 $stat     = $zip->statIndex($i);
                 $declared = is_array($stat) ? (float) $stat['size'] : 0.0;
                 $written  = 0.0;
-                $in = $zip->getStream($name);
-                $out = $in ? fopen($path, 'wb') : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
-                if (!$in || !$out) {
-                    if ($in) {
-                        fclose($in); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
-                    }
+                $in = $zip->getStreamIndex($i); // By position: a name can be stored twice, or in another encoding.
+                if (!$in) {
+                    // The archive lists the file but it cannot be opened.
+                    self::damaged($state, $name, $allowDamaged);
                     $state['skipped'][] = $name;
                     continue;
                 }
+                $out = fopen($path, 'wb'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+                if (!$out) {
+                    fclose($in); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+                    $state['skipped'][] = $name; // A name this server cannot store, for example.
+                    continue;
+                }
 
-                $ok = true;
+                $crc = hash_init('crc32b');
                 while (!feof($in)) {
                     $chunk = fread($in, 1048576); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread
-                    if ($chunk === false) {
-                        $ok = false;
-                        break;
+                    if (!is_string($chunk) || $chunk === '') {
+                        break; // The end, or data that cannot be unpacked: the check below tells which.
                     }
-                    if ($chunk !== '' && fwrite($out, $chunk) === false) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+                    hash_update($crc, $chunk);
+                    if (fwrite($out, $chunk) !== strlen($chunk)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- A full disk can also take only a part of it.
                         fclose($in);  // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
                         fclose($out); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
                         throw new \RuntimeException(esc_html__('Extraction failed while writing to disk. The disk may be full.', 'slice-backup'));
@@ -186,9 +194,9 @@ class CompatibilityInspector {
                 }
                 fclose($in);  // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
                 fclose($out); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
-                if (!$ok) {
-                    wp_delete_file($path);
-                    $state['skipped'][] = $name;
+                $expected = is_array($stat) ? sprintf('%08x', (int) $stat['crc'] & 0xFFFFFFFF) : '';
+                if ($written !== $declared || !hash_equals($expected, hash_final($crc))) {
+                    self::damaged($state, $name, $allowDamaged);
                 }
             }
         } finally {
@@ -196,6 +204,23 @@ class CompatibilityInspector {
         }
 
         return (int) $state['index'] >= $count;
+    }
+
+    /**
+     * Notes a file of the archive that is damaged, or stops the unpacking.
+     *
+     * @param array<string, mixed> $state
+     * @throws \RuntimeException Unless damaged files are allowed.
+     */
+    private static function damaged(array &$state, string $name, bool $allow): void {
+        if (!$allow) {
+            throw new \RuntimeException(esc_html(sprintf(
+                /* translators: %s: name of a file in the backup. */
+                __('This backup is damaged: "%s" does not match the checksum stored with it. The restore was stopped and nothing on the live site was changed. Download the backup again or use another one. To restore it anyway, tick Restore even if the backup looks damaged under Advanced options (WP-CLI: --allow-damaged).', 'slice-backup'),
+                $name
+            )));
+        }
+        $state['damaged'][] = $name;
     }
 
     /**

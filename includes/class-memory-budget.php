@@ -75,7 +75,7 @@ final class MemoryBudget {
     /**
      * Picks how many rows of a measured list fit the budget.
      *
-     * @param array<int, array{k: mixed, b: mixed}> $sizes Row keys and byte sizes, in key order.
+     * @param array<int, array{slicebk_key: mixed, slicebk_bytes: mixed}> $sizes Row keys and byte sizes, in key order.
      * @return int Number of rows to take (at least 1 when the list is not empty).
      */
     public static function fit(array $sizes): int {
@@ -83,7 +83,7 @@ final class MemoryBudget {
         $total  = 0;
         $take   = 0;
         foreach ($sizes as $row) {
-            $bytes = (int) $row['b'] + 64;
+            $bytes = (int) $row['slicebk_bytes'] + 64;
             if ($take > 0 && $total + $bytes > $budget) {
                 break;
             }

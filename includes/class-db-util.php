@@ -21,7 +21,7 @@ if (!defined('ABSPATH')) {
  * Database utility helpers.
  */
 final class DbUtil {
-    /** @var array<string, array<int, array{name: string, type: string}>> Column lists read during this request. */
+    /** @var array<string, array<int, array{name: string, type: string, generated: bool}>> Column lists read during this request. */
     private static $columnCache = array();
 
     /**
@@ -78,10 +78,13 @@ final class DbUtil {
     }
 
     /**
-     * Returns the single-column primary key of a table, or null if the table has
-     * no primary key or a composite one (keyset pagination is unsafe in that case).
+     * Returns the single-column primary key of a table, or null when keyset pagination
+     * ("rows after this key") is unsafe: no primary key, a composite one, a generated one, or a
+     * type that the database does not sort and compare the same way when the key is written back
+     * into a query (ENUM and SET sort by number but compare as text, FLOAT is rounded, ...).
+     * Reading such a table by key would silently skip rows.
      *
-     * @return array{column: string, numeric: bool}|null
+     * @return array{column: string, numeric: bool, type: string}|null
      */
     public static function primaryKey(string $table): ?array {
         global $wpdb;
@@ -94,14 +97,123 @@ final class DbUtil {
         $column = (string) $keys[0]->Column_name;
         foreach (self::columns($table) as $col) {
             if ($col['name'] === $column) {
+                $numeric = (bool) preg_match('/^(?:(?:tiny|small|medium|big)?int|integer|decimal|numeric)\b/i', $col['type']);
+                $ordered = $numeric || preg_match('/^(?:(?:var)?char|(?:tiny|medium|long)?text|(?:var)?binary|(?:tiny|medium|long)?blob|date|datetime|timestamp|time|year)\b/i', $col['type']) === 1;
+                if (!$ordered || $col['generated']) {
+                    return null;
+                }
                 return array(
                     'column'  => $column,
-                    'numeric' => (bool) preg_match('/^(tiny|small|medium|big)?int\b/i', $col['type']),
+                    'numeric' => $numeric,
+                    'type'    => $col['type'],
                 );
             }
         }
 
         return null;
+    }
+
+    /**
+     * A prepared "key compared with a value" fragment for keyset pagination. A number is written
+     * as the digits the database returned, never through a PHP integer: an unsigned BIGINT can be
+     * larger than PHP_INT_MAX, and an exact DECIMAL would be rounded.
+     *
+     * @param array{column: string, numeric: bool} $pk
+     * @param string                               $operator One of "=", ">" and "<=".
+     * @param int|string                           $value
+     */
+    public static function keyCondition(array $pk, string $operator, $value): string {
+        global $wpdb;
+
+        if (!in_array($operator, array('=', '>', '<='), true)) {
+            throw new \InvalidArgumentException('Invalid operator.');
+        }
+        return $pk['numeric']
+            ? $wpdb->prepare('%i', $pk['column']) . ' ' . $operator . ' ' . self::numberLiteral($value)
+            : $wpdb->prepare('%i', $pk['column']) . ' ' . $operator . ' ' . $wpdb->prepare('%s', (string) $value);
+    }
+
+    /**
+     * A whole or decimal number exactly as the database returned it, for use in a statement.
+     *
+     * @param int|string $value
+     * @throws \RuntimeException When it is not a plain number.
+     */
+    public static function numberLiteral($value): string {
+        $text = (string) $value;
+        if (preg_match('/^-?[0-9]+(?:\.[0-9]+)?$/D', $text) !== 1) {
+            throw new \RuntimeException(esc_html__('The database returned an unexpected value for a number.', 'slice-backup'));
+        }
+        return $text;
+    }
+
+    /**
+     * Makes wpdb send its next query as it is, without looking for text that does not fit the
+     * table's character set. That check splits the whole statement with regular expressions, which
+     * fail on a statement of a few megabytes: a row with a large binary value is then refused.
+     * wpdb's own switch for it is protected, and setting it from outside is silently ignored.
+     * Use it only when the text is known to be valid.
+     */
+    public static function skipTextCheck(): void {
+        global $wpdb;
+
+        if ($wpdb instanceof \wpdb) {
+            \Closure::bind(
+                function (): void {
+                    $this->check_current_query = false;
+                },
+                $wpdb,
+                \wpdb::class
+            )();
+        }
+    }
+
+    /**
+     * Whether a statement of the dump holds only text the server will store unchanged: valid
+     * UTF-8, or a statement for a table with binary columns (whose bytes are not text). Any other
+     * statement is left to wpdb's own check, which refuses it instead of cutting the text off.
+     */
+    public static function isStorableText(string $sql, string $table): bool {
+        if (preg_match('//u', $sql) === 1) {
+            return true;
+        }
+        foreach (self::columns($table) as $column) {
+            if (preg_match('/^(?:(?:var)?binary|(?:tiny|medium|long)?blob|geometry|geometrycollection|geomcollection|(?:multi)?(?:point|linestring|polygon))\b/', $column['type']) === 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Runs $work with the database connection set to utf8mb4, then puts the site's own character
+     * set back. The dump file is always utf8mb4: reading or writing it through a latin1 (or gbk ...)
+     * connection would change or lose every character outside ASCII. wpdb's own setting is changed
+     * too, so a connection that drops and is reopened meanwhile gets the same character set.
+     *
+     * @return mixed What $work returns.
+     */
+    public static function withUtf8mb4(callable $work) {
+        global $wpdb;
+
+        if (!($wpdb->dbh instanceof \mysqli) || !$wpdb->has_cap('utf8mb4') || $wpdb->dbh->character_set_name() === 'utf8mb4') {
+            return $work();
+        }
+        $charset = $wpdb->charset;
+        $collate = $wpdb->collate;
+        $session = $wpdb->dbh->character_set_name();
+
+        $wpdb->charset = 'utf8mb4';
+        $wpdb->collate = '';
+        $wpdb->set_charset($wpdb->dbh);
+        try {
+            return $work();
+        } finally {
+            $wpdb->charset = $charset;
+            $wpdb->collate = $collate;
+            // DB_CHARSET can be empty: the connection then goes back to what it was.
+            $wpdb->set_charset($wpdb->dbh, (string) $charset !== '' ? $charset : $session, $collate);
+        }
     }
 
     /**
@@ -130,9 +242,10 @@ final class DbUtil {
     }
 
     /**
-     * Lists the columns of a table.
+     * Lists the columns of a table, also invisible ones ("SELECT *" leaves those out).
      *
-     * @return array<int, array{name: string, type: string}>
+     * @return array<int, array{name: string, type: string, generated: bool}> generated: computed by
+     *                                                                        the database, never written.
      */
     public static function columns(string $table): array {
         global $wpdb;
@@ -147,8 +260,10 @@ final class DbUtil {
         foreach ((array) $rows as $row) {
             if (isset($row->Field, $row->Type)) {
                 $columns[] = array(
-                    'name' => (string) $row->Field,
-                    'type' => strtolower((string) $row->Type),
+                    'name'      => (string) $row->Field,
+                    'type'      => strtolower((string) $row->Type),
+                    // "DEFAULT_GENERATED" (MySQL 8) is only a default written as an expression.
+                    'generated' => preg_match('/\b(?:VIRTUAL|STORED|PERSISTENT)\b/i', (string) ($row->Extra ?? '')) === 1,
                 );
             }
         }

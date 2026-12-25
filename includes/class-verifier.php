@@ -466,7 +466,7 @@ final class Verifier {
     public static function evaluate(array $failed, array $context): array {
         $checks = array(
             'structure'  => 'pass',
-            'database'   => !empty($context['hasDb']) ? 'pass' : 'na',
+            'database'   => empty($context['hasDb']) ? 'na' : (!empty($context['dbShort']) ? 'skip' : 'pass'),
             'content'    => !empty($context['skipped']) ? 'skip' : 'pass',
             'digest'     => 'pass',
             'encryption' => !empty($context['encrypted']) ? 'pass' : 'na',
@@ -481,7 +481,7 @@ final class Verifier {
         if (in_array('fail', $checks, true)) {
             return array('level' => 'failed', 'checks' => $checks);
         }
-        if ($checks['content'] === 'skip' || $checks['remote'] === 'skip') {
+        if ($checks['content'] === 'skip' || $checks['database'] === 'skip' || $checks['remote'] === 'skip') {
             return array('level' => 'partial', 'checks' => $checks);
         }
         return array('level' => 'verified', 'checks' => $checks);
@@ -501,6 +501,7 @@ final class Verifier {
             'sql_missing'     => __('The database file is missing from the archive.', 'slice-backup'),
             'sql_end'         => __('The database file is incomplete: its end marker is missing.', 'slice-backup'),
             'sql_tables'      => __('The database file lists a different number of tables than were exported.', 'slice-backup'),
+            'rows_missing'    => __('Not every row of every database table could be read when the backup was made.', 'slice-backup'),
             'crc'             => __('A file in the archive does not match its checksum.', 'slice-backup'),
             'entry_size'      => __('A file in the archive has the wrong size.', 'slice-backup'),
             'entry_read'      => __('A file in the archive could not be read back.', 'slice-backup'),

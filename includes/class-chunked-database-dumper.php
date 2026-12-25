@@ -33,6 +33,15 @@ class ChunkedDatabaseDumper {
     /** @var int[] */
     private $siteIds = array();
 
+    /** @var array<string, string> How each column of the table being written is read (name => prepared fragment). */
+    private $fields = array();
+
+    /** @var array<string, bool> BIT columns of the table being written (their values are numbers, not text). */
+    private $bitColumns = array();
+
+    /** Tables with more rows than this are not counted before and after they are read (it would take too long). */
+    private const MAX_COUNTED_ROWS = 500000;
+
     /**
      * @param int|null $chunkSize Rows per query. Defaults to the saved setting.
      */
@@ -102,6 +111,18 @@ class ChunkedDatabaseDumper {
      * @throws \RuntimeException On database or disk errors.
      */
     public function step(array &$state, array $options, float $deadline): bool {
+        // The file is utf8mb4 (see begin()), whatever character set this site's connection uses.
+        return DbUtil::withUtf8mb4(function () use (&$state, $options, $deadline): bool {
+            return $this->writeTables($state, $options, $deadline);
+        });
+    }
+
+    /**
+     * @param array<string, mixed> $state
+     * @param array<string, mixed> $options
+     * @throws \RuntimeException On database or disk errors.
+     */
+    private function writeTables(array &$state, array $options, float $deadline): bool {
         $this->siteIds = DbUtil::siteIds();
 
         $handle = fopen((string) $state['file'], 'ab'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
@@ -141,7 +162,8 @@ class ChunkedDatabaseDumper {
      * @throws \RuntimeException When the disk is full.
      */
     private function write($handle, string $data): void {
-        if (fwrite($handle, $data) === false) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+        // A full disk can also take only a part of it.
+        if (fwrite($handle, $data) !== strlen($data)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
             throw new \RuntimeException(esc_html__('Writing the database export failed. The disk may be full.', 'slice-backup'));
         }
     }
@@ -242,7 +264,10 @@ class ChunkedDatabaseDumper {
         if (empty($state['created'])) {
             $create = $wpdb->get_row($wpdb->prepare('SHOW CREATE TABLE %i', $actual), ARRAY_N);
             if (!is_array($create) || !isset($create[1])) {
-                return true;
+                if (in_array($actual, DbUtil::tables(), true)) {
+                    $state['short'][] = $actual; // Still there, but it cannot be read (damaged): not in the backup.
+                }
+                return true; // Dropped since the backup started.
             }
 
             $createSql = (string) $create[1];
@@ -254,16 +279,47 @@ class ChunkedDatabaseDumper {
             $this->write($handle, 'DROP TABLE IF EXISTS ' . DbUtil::ident($target) . ";\n");
             $this->write($handle, $createSql . ";\n\n");
             $state['created'] = true;
+            $state['before']  = $this->countRows($actual, $this->rowFilters($this->tableRole($actual), $options));
+            $state['read']    = 0;
         }
 
         $filters = $this->rowFilters($this->tableRole($actual), $options);
         $pk      = DbUtil::primaryKey($actual);
+        if ($pk !== null && strpos($pk['type'], 'timestamp') === 0) {
+            $pk = null; // Shown in local time: an hour that occurs twice (end of summer time) cannot be told apart.
+        }
         $last    = $state['last'];
         $offset  = (int) $state['offset'];
 
         $cap     = MemoryBudget::rowCap($this->chunkSize);
-        $columns = $pk !== null ? array_column(DbUtil::columns($actual), 'name') : array();
         $chunks  = 0;
+
+        // Named one by one: "SELECT *" leaves out invisible columns, and generated columns must not
+        // be written (the database computes them and refuses a value). BIT is read as a number, and
+        // FLOAT as a DOUBLE, because the server shows only its first six digits.
+        $columns          = array();
+        $this->fields     = array();
+        $this->bitColumns = array();
+        foreach (DbUtil::columns($actual) as $column) {
+            if ($column['generated']) {
+                continue;
+            }
+            $columns[] = $column['name'];
+            if (preg_match('/^bit\b/', $column['type']) === 1) {
+                $this->bitColumns[$column['name']] = true;
+                $this->fields[$column['name']]     = $wpdb->prepare('CAST(%i AS UNSIGNED) AS %i', $column['name'], $column['name']);
+            } elseif (preg_match('/^float\b/', $column['type']) === 1) {
+                $this->fields[$column['name']] = $wpdb->prepare('(%i + 0E0) AS %i', $column['name'], $column['name']);
+            } else {
+                $this->fields[$column['name']] = $wpdb->prepare('%i', $column['name']);
+            }
+        }
+        if ($columns === array()) {
+            throw new \RuntimeException(
+                esc_html(/* translators: 1: table name, 2: database error. */
+                sprintf(__('Reading table %1$s failed: %2$s', 'slice-backup'), $actual, (string) $wpdb->last_error))
+            );
+        }
         while (true) {
             if ($chunks++ > 0 && microtime(true) >= $deadline) {
                 $state['last']   = $last;
@@ -276,13 +332,13 @@ class ChunkedDatabaseDumper {
 
             $where = $filters;
             if ($pk !== null && $last !== null) {
-                $where[] = $this->keyAfter($pk, $last);
+                $where[] = DbUtil::keyCondition($pk, '>', $last);
             }
 
             $limit  = $cap;
             $final  = false;
             $window = null;
-            if ($pk !== null && !empty($columns)) {
+            if ($pk !== null) {
                 // Measure first, then load only as many rows as fit the memory budget.
                 $window = $this->measureWindow($actual, $pk, $columns, $where, $cap);
                 if ($window === null) {
@@ -292,24 +348,23 @@ class ChunkedDatabaseDumper {
                     // One very large row: stream it in pieces instead of loading it.
                     $this->exportHugeRow($handle, $actual, $target, $pk, $window['upper'], $columns, $options);
                     $state['rows'] = (int) ($state['rows'] ?? 0) + 1;
+                    $state['read'] = (int) ($state['read'] ?? 0) + 1;
                     $last          = $window['upper'];
                     if ($window['final']) {
                         break;
                     }
                     continue;
                 }
-                $where[] = $pk['numeric']
-                    ? $wpdb->prepare('%i <= %d', $pk['column'], $window['upper'])
-                    : $wpdb->prepare('%i <= %s', $pk['column'], $window['upper']);
+                $where[] = DbUtil::keyCondition($pk, '<=', $window['upper']);
                 $limit = $window['rows'];
                 $final = $window['final'];
-            } elseif ($pk === null) {
+            } else {
                 // No key to measure by: start with one row, then size batches by the largest row seen.
                 $limit = max(1, min($cap, (int) ($state['noKeyLimit'] ?? 1)));
             }
 
             // Every piece is built with $wpdb->prepare(); the WHERE pieces are fixed strings or prepared above.
-            $sql = $wpdb->prepare('SELECT * FROM %i', $actual);
+            $sql = 'SELECT ' . implode(', ', $this->fields) . $wpdb->prepare(' FROM %i', $actual);
             if (!empty($where)) {
                 $sql .= ' WHERE ' . implode(' AND ', $where);
             }
@@ -328,6 +383,7 @@ class ChunkedDatabaseDumper {
                 }
             }
 
+            DbUtil::skipTextCheck(); // Only compares with keys read from this same table.
             $rows  = $wpdb->get_results($sql, ARRAY_A); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Assembled from prepared fragments above.
             $error = (string) $wpdb->last_error;
             // Drop wpdb's own copy of the result; $rows is now the only one.
@@ -350,11 +406,12 @@ class ChunkedDatabaseDumper {
 
             $count   = count($rows);
             $lastRow = end($rows);
-            $lastKey = $pk !== null ? ($pk['numeric'] ? (int) $lastRow[$pk['column']] : (string) $lastRow[$pk['column']]) : null;
+            $lastKey = $pk !== null ? (string) $lastRow[$pk['column']] : null;
             unset($lastRow);
 
             $largest       = $this->writeInserts($handle, $target, $rows, $options, $this->tableRole($actual));
             $state['rows'] = (int) ($state['rows'] ?? 0) + $count;
+            $state['read'] = (int) ($state['read'] ?? 0) + $count;
             unset($rows);
 
             if ($pk !== null) {
@@ -364,25 +421,33 @@ class ChunkedDatabaseDumper {
                 $state['noKeyLimit'] = max(1, min($cap, (int) floor(MemoryBudget::batchBytes() / max(1, $largest))));
             }
 
-            if ($final || ($pk === null && $count < $limit) || ($pk !== null && empty($columns) && $count < $limit)) {
+            if ($final || ($pk === null && $count < $limit)) {
                 break;
             }
         }
 
+        // Fewer rows read than the table holds, on a table that did not change meanwhile: rows are
+        // missing from the backup. It is reported, and the backup is not marked "Verified".
+        $before = $state['before'] ?? null;
+        if ($before !== null && (int) ($state['read'] ?? 0) < $before && $this->countRows($actual, $filters) === $before) {
+            $state['short'][] = $actual;
+        }
         return true;
     }
 
     /**
-     * WHERE fragment for "key after the last exported row".
+     * Rows of a table that pass the filters, or null when there are too many to count quickly
+     * or the count failed.
      *
-     * @param array{column: string, numeric: bool} $pk
-     * @param int|string                           $last
+     * @param string[] $filters Prepared fragments.
      */
-    private function keyAfter(array $pk, $last): string {
+    private function countRows(string $table, array $filters): ?int {
         global $wpdb;
-        return $pk['numeric']
-            ? $wpdb->prepare('%i > %d', $pk['column'], $last)
-            : $wpdb->prepare('%i > %s', $pk['column'], $last);
+
+        $where = $filters === array() ? '' : ' WHERE ' . implode(' AND ', $filters);
+        $count = $wpdb->get_var('SELECT COUNT(*) FROM (SELECT 1 FROM ' . DbUtil::ident($table) . $where . $wpdb->prepare(' LIMIT %d) AS slicebk_rows', self::MAX_COUNTED_ROWS + 1)); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Prepared fragments and a quoted identifier.
+        DbUtil::releaseMemory();
+        return is_numeric($count) && (int) $count <= self::MAX_COUNTED_ROWS ? (int) $count : null;
     }
 
     /**
@@ -392,7 +457,7 @@ class ChunkedDatabaseDumper {
      * @param array{column: string, numeric: bool} $pk
      * @param string[]                             $columns
      * @param string[]                             $where   Prepared fragments.
-     * @return array{upper: int|string, rows: int, final: bool}|null
+     * @return array{upper: string, rows: int, first: int, final: bool}|null
      */
     private function measureWindow(string $table, array $pk, array $columns, array $where, int $cap): ?array {
         global $wpdb;
@@ -401,12 +466,13 @@ class ChunkedDatabaseDumper {
         foreach ($columns as $col) {
             $lengths[] = $wpdb->prepare('COALESCE(LENGTH(%i), 0)', $col);
         }
-        $sql = $wpdb->prepare('SELECT %i AS k, (', $pk['column']) . implode(' + ', $lengths) . $wpdb->prepare(') AS b FROM %i', $table);
+        $sql = $wpdb->prepare('SELECT %i AS slicebk_key, (', $pk['column']) . implode(' + ', $lengths) . $wpdb->prepare(') AS slicebk_bytes FROM %i', $table); // Names no real column has: ORDER BY prefers these over a column called the same.
         if (!empty($where)) {
             $sql .= ' WHERE ' . implode(' AND ', $where);
         }
         $sql .= $wpdb->prepare(' ORDER BY %i ASC LIMIT %d', $pk['column'], $cap);
 
+        DbUtil::skipTextCheck();
         $sizes = $wpdb->get_results($sql, ARRAY_A); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Assembled from prepared fragments above.
         $error = (string) $wpdb->last_error;
         DbUtil::releaseMemory();
@@ -421,11 +487,10 @@ class ChunkedDatabaseDumper {
         }
 
         $take  = MemoryBudget::fit($sizes);
-        $upper = $sizes[$take - 1]['k'];
         return array(
-            'upper' => $pk['numeric'] ? (int) $upper : (string) $upper,
+            'upper' => (string) $sizes[$take - 1]['slicebk_key'],
             'rows'  => $take,
-            'first' => (int) $sizes[0]['b'],
+            'first' => (int) $sizes[0]['slicebk_bytes'],
             'final' => $take === count($sizes) && count($sizes) < $cap,
         );
     }
@@ -456,7 +521,7 @@ class ChunkedDatabaseDumper {
     private function exportHugeRow($handle, string $actual, string $target, array $pk, $key, array $columns, array $options): void {
         global $wpdb;
 
-        $byKey = $pk['numeric'] ? $wpdb->prepare(' WHERE %i = %d', $pk['column'], $key) : $wpdb->prepare(' WHERE %i = %s', $pk['column'], $key);
+        $byKey = ' WHERE ' . DbUtil::keyCondition($pk, '=', $key);
 
         $lengthSql = array();
         foreach ($columns as $i => $col) {
@@ -468,10 +533,18 @@ class ChunkedDatabaseDumper {
             return;
         }
 
+        // A JSON column refuses the empty text a value in pieces starts from: it is written whole.
+        $json = array();
+        foreach (DbUtil::columns($actual) as $column) {
+            if ($column['type'] === 'json') {
+                $json[$column['name']] = true;
+            }
+        }
+
         $small = array();
         $large = array();
         foreach ($columns as $i => $col) {
-            if ($lengths[$i] !== null && (int) $lengths[$i] > self::PIECE_CHARS) {
+            if ($lengths[$i] !== null && (int) $lengths[$i] > self::PIECE_CHARS && !isset($json[$col])) {
                 $large[$col] = (int) $lengths[$i];
             } else {
                 $small[] = $col;
@@ -482,7 +555,7 @@ class ChunkedDatabaseDumper {
         if (!empty($small)) {
             $fields = array();
             foreach ($small as $col) {
-                $fields[] = $wpdb->prepare('%i', $col);
+                $fields[] = $this->fields[$col];
             }
             $row = (array) $wpdb->get_row('SELECT ' . implode(', ', $fields) . $wpdb->prepare(' FROM %i', $actual) . $byKey, ARRAY_A); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Assembled from prepared fragments above.
             DbUtil::releaseMemory();
@@ -497,13 +570,13 @@ class ChunkedDatabaseDumper {
 
         $values = array();
         foreach ($columns as $col) {
-            $values[] = $this->quote($row[$col] ?? null);
+            $values[] = $this->literal($col, $row[$col] ?? null);
         }
         $table = DbUtil::ident($target);
         $this->write($handle, 'INSERT INTO ' . $table . ' (' . implode(', ', array_map(array(DbUtil::class, 'ident'), $columns)) . ") VALUES\n(" . implode(', ', $values) . ");\n\n");
         unset($values, $row);
 
-        $keySql = $pk['numeric'] ? (string) (int) $key : "'" . $this->escape((string) $key) . "'";
+        $keySql = $pk['numeric'] ? DbUtil::numberLiteral($key) : "'" . $this->escape((string) $key) . "'";
         $where  = ' WHERE ' . DbUtil::ident($pk['column']) . ' = ' . $keySql;
         foreach ($large as $col => $length) {
             $ident = DbUtil::ident($col);
@@ -605,7 +678,7 @@ class ChunkedDatabaseDumper {
             if ($size < 262144) {
                 $values = array();
                 foreach ($columns as $col) {
-                    $values[] = $this->quote($row[$col]);
+                    $values[] = $this->literal($col, $row[$col]);
                 }
                 $line = implode(', ', $values);
                 unset($values);
@@ -635,9 +708,9 @@ class ChunkedDatabaseDumper {
                     }
                     $value = $row[$col];
                     unset($row[$col]);
-                    if ($value === null) {
-                        $this->write($handle, 'NULL');
-                        $bytes += 6;
+                    if ($value === null || isset($this->bitColumns[$col])) {
+                        $this->write($handle, $this->literal($col, $value));
+                        $bytes += 24;
                         continue;
                     }
                     $escaped = $this->escape((string) $value);
@@ -705,13 +778,16 @@ class ChunkedDatabaseDumper {
     }
 
     /**
-     * Quotes one value for the SQL file. Newlines are escaped, so every row stays on one line.
+     * Writes one value for the SQL file. Newlines are escaped, so every row stays on one line.
      *
      * @param mixed $value
      */
-    private function quote($value): string {
+    private function literal(string $column, $value): string {
         if ($value === null) {
             return 'NULL';
+        }
+        if (isset($this->bitColumns[$column])) {
+            return DbUtil::numberLiteral((string) $value); // As text, a BIT would be stored as the bits of the digits.
         }
         return "'" . $this->escape((string) $value) . "'";
     }

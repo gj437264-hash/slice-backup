@@ -161,7 +161,7 @@ class RecursiveSearchReplace {
 
         $columns = array();
         foreach (DbUtil::columns($table) as $col) {
-            if ($col['name'] !== $pk['column'] && DbUtil::isTextType($col['type'])) {
+            if ($col['name'] !== $pk['column'] && !$col['generated'] && DbUtil::isTextType($col['type'])) { // A generated column follows its source.
                 $columns[] = $col['name'];
             }
         }
@@ -193,7 +193,7 @@ class RecursiveSearchReplace {
             foreach ($columns as $col) {
                 $lengths[] = $wpdb->prepare('COALESCE(LENGTH(%i), 0)', $col);
             }
-            $measure = $wpdb->prepare('SELECT %i AS k, (', $pk['column']) . implode(' + ', $lengths) . $wpdb->prepare(') AS b FROM %i', $table);
+            $measure = $wpdb->prepare('SELECT %i AS slicebk_key, (', $pk['column']) . implode(' + ', $lengths) . $wpdb->prepare(') AS slicebk_bytes FROM %i', $table);
             $cap     = MemoryBudget::rowCap(self::ROWS_PER_QUERY);
 
             $last   = $state['last'];
@@ -209,9 +209,7 @@ class RecursiveSearchReplace {
 
                 $after = '';
                 if ($last !== null) {
-                    $after = ' AND ' . ($pk['numeric']
-                        ? $wpdb->prepare('%i > %d', $pk['column'], $last)
-                        : $wpdb->prepare('%i > %s', $pk['column'], $last));
+                    $after = ' AND ' . DbUtil::keyCondition($pk, '>', $last);
                 }
 
                 $sizes = $wpdb->get_results($measure . ' WHERE ' . $match . $after . $wpdb->prepare(' ORDER BY %i ASC LIMIT %d', $pk['column'], $cap), ARRAY_A); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Assembled from prepared fragments above.
@@ -221,9 +219,9 @@ class RecursiveSearchReplace {
                     break;
                 }
                 $take  = MemoryBudget::fit($sizes);
-                $upper = $pk['numeric'] ? (int) $sizes[$take - 1]['k'] : (string) $sizes[$take - 1]['k'];
+                $upper = (string) $sizes[$take - 1]['slicebk_key'];
                 $final = $take === count($sizes) && count($sizes) < $cap;
-                $first = (int) $sizes[0]['b'];
+                $first = (int) $sizes[0]['slicebk_bytes'];
                 unset($sizes);
 
                 if ($take === 1 && $first > max(MB_IN_BYTES, (int) (MemoryBudget::batchBytes() / 2))) {
@@ -245,9 +243,7 @@ class RecursiveSearchReplace {
                     continue;
                 }
 
-                $until = $pk['numeric']
-                    ? $wpdb->prepare(' AND %i <= %d', $pk['column'], $upper)
-                    : $wpdb->prepare(' AND %i <= %s', $pk['column'], $upper);
+                $until = ' AND ' . DbUtil::keyCondition($pk, '<=', $upper);
                 $sql   = $select . ' WHERE ' . $match . $after . $until . $wpdb->prepare(' ORDER BY %i ASC', $pk['column']);
                 $rows  = $wpdb->get_results($sql, ARRAY_A); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Assembled from prepared fragments above.
                 $this->failOnDbError($table);
@@ -334,7 +330,7 @@ class RecursiveSearchReplace {
     private function replaceInLargeRow(string $table, array $pk, $key, array $columns, array $pairs) {
         global $wpdb;
 
-        $byKey = $pk['numeric'] ? $wpdb->prepare(' WHERE %i = %d', $pk['column'], $key) : $wpdb->prepare(' WHERE %i = %s', $pk['column'], $key);
+        $byKey = ' WHERE ' . DbUtil::keyCondition($pk, '=', $key);
 
         // Longest search string first, like strtr().
         uksort(
@@ -388,7 +384,7 @@ class RecursiveSearchReplace {
             if ($serialized && $length > self::LARGE_VALUE_CHARS && $wpdb->dbh instanceof \mysqli) {
                 // Serialized: lengths must be recounted, so it is parsed in PHP, but streamed
                 // through temporary files so only one copy of the value is in memory.
-                $result = $this->replaceSerializedStreaming($table, $col, $pk, $key, $byKey, $length, $pairs);
+                $result = $this->replaceSerializedStreaming($table, $col, $byKey, $length, $pairs);
                 if ($result === false) {
                     return false;
                 }
@@ -408,7 +404,7 @@ class RecursiveSearchReplace {
                 continue;
             }
             unset($value);
-            $result = $this->writeLargeValue($table, $col, $pk, $key, $updated);
+            $result = $this->writeLargeValue($table, $col, $pk, $key, $byKey, $updated);
             unset($updated);
             DbUtil::releaseMemory();
             if (!$result) {
@@ -434,12 +430,11 @@ class RecursiveSearchReplace {
      * read in pieces into a temporary file, loaded once at its exact size, parsed with the
      * output flushed to a second file every megabyte, then streamed back to the server.
      *
-     * @param array{column: string, numeric: bool} $pk
-     * @param int|string                           $key
-     * @param array<string, string>                $pairs
+     * @param string                $byKey Prepared WHERE clause of the row.
+     * @param array<string, string> $pairs
      * @return bool|null True when changed, null when left unchanged, false on a database error.
      */
-    private function replaceSerializedStreaming(string $table, string $col, array $pk, $key, string $byKey, int $length, array $pairs) {
+    private function replaceSerializedStreaming(string $table, string $col, string $byKey, int $length, array $pairs) {
         global $wpdb;
 
         $inPath  = Storage::tempFile('replace-in', 'tmp');
@@ -492,13 +487,13 @@ class RecursiveSearchReplace {
             fwrite($sink, $out . substr($value, $pos)); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
             unset($value, $out);
 
-            $stmt = $wpdb->dbh->prepare('UPDATE ' . DbUtil::ident($table) . ' SET ' . DbUtil::ident($col) . ' = ? WHERE ' . DbUtil::ident($pk['column']) . ' = ?');
+            $where = $wpdb->remove_placeholder_escape($byKey); // Sent directly, not through wpdb.
+            $stmt  = $wpdb->dbh->prepare('UPDATE ' . DbUtil::ident($table) . ' SET ' . DbUtil::ident($col) . ' = ?' . $where);
             if (!($stmt instanceof \mysqli_stmt)) {
                 return false;
             }
             $blob = null;
-            $id   = $key;
-            $stmt->bind_param($pk['numeric'] ? 'bi' : 'bs', $blob, $id);
+            $stmt->bind_param('b', $blob);
             rewind($sink);
             while (!feof($sink)) {
                 $chunk = (string) fread($sink, MB_IN_BYTES); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread
@@ -544,16 +539,17 @@ class RecursiveSearchReplace {
      *
      * @param array{column: string, numeric: bool} $pk
      * @param int|string                           $key
+     * @param string                               $byKey Prepared WHERE clause of the row.
      */
-    private function writeLargeValue(string $table, string $col, array $pk, $key, string $value): bool {
+    private function writeLargeValue(string $table, string $col, array $pk, $key, string $byKey, string $value): bool {
         global $wpdb;
 
         if ($wpdb->dbh instanceof \mysqli && $value !== '') {
-            $stmt = $wpdb->dbh->prepare('UPDATE ' . DbUtil::ident($table) . ' SET ' . DbUtil::ident($col) . ' = ? WHERE ' . DbUtil::ident($pk['column']) . ' = ?');
+            $where = $wpdb->remove_placeholder_escape($byKey); // Sent directly, not through wpdb.
+            $stmt  = $wpdb->dbh->prepare('UPDATE ' . DbUtil::ident($table) . ' SET ' . DbUtil::ident($col) . ' = ?' . $where);
             if ($stmt instanceof \mysqli_stmt) {
                 $blob = null;
-                $id   = $key;
-                $stmt->bind_param($pk['numeric'] ? 'bi' : 'bs', $blob, $id);
+                $stmt->bind_param('b', $blob);
                 $length = strlen($value);
                 for ($offset = 0; $offset < $length; $offset += MB_IN_BYTES) {
                     $stmt->send_long_data(0, substr($value, $offset, MB_IN_BYTES));

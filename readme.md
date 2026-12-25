@@ -595,6 +595,9 @@ slice_backup_after_restore
 Summary only; the full text is in `changelog.txt`.
 
 ### 2.4.0
+- Fixed: a damaged backup is now found while it is unpacked and stops the restore; before, it could be restored and reported as successful.
+- Fixed: rows or values lost from tables with unusual keys or BIT, FLOAT, invisible or generated columns, from rows with large binary values, and special characters on latin1 sites. Rows are now counted, and a backup with missing rows is marked "Verified (partial)".
+- Fixed: a recovery point is now really made before a WordPress core update.
 - Fixed: a repeated "Undo this restore" could delete plugin or theme folders, and site-to-site transfer failed with plain permalinks.
 - Security fixes for restores: translation files and database statements from a backup are checked strictly, serialized data inside JSON survives an address change, scheduled backups stay queued after a restore, and phpseclib is updated to 3.0.60.
 - Security hardening for the webhook address, SFTP confirmation, S3-compatible endpoints and encrypted backups.
