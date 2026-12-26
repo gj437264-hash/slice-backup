@@ -616,6 +616,7 @@ Summary only; the full text is in `changelog.txt`.
 - Changed: with `DISALLOW_FILE_MODS`, or without the right to install plugins, code parts restore only with WP-CLI. Job tokens are no longer stored where keys allow it.
 - Faster backups and restores of large sites; only the chosen parts are unpacked, and files are moved rather than copied.
 - Faster browser uploads on quick connections (pieces grow up to 32 MB, with fallback).
+- The page scrolls to the progress when a job starts; icons in buttons are centred.
 - Fixed many smaller problems in restores, address changes, time zones, cloud storage and redirects; redirects for moved pages now start switched off.
 
 ### 2.4.0

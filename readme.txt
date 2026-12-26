@@ -278,6 +278,7 @@ Data-safety release.
 * Changed: with `DISALLOW_FILE_MODS`, or without the right to install plugins, code parts can be restored only with WP-CLI.
 * Faster backups and restores of large sites; a database-only restore no longer unpacks the media.
 * Faster uploads of large backups from the browser.
+* The page scrolls to the progress when a backup or restore starts.
 * Fixed many smaller problems in restores, address changes, cloud storage and redirects; see `changelog.txt`.
 * Changed: redirects for moved pages are created switched off.
 

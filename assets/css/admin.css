@@ -312,6 +312,11 @@
 	vertical-align: middle;
 }
 
+/* As a line of text the icon would sit a little below the middle of its box. */
+.slicebk .button .dashicons::before {
+	display: block;
+}
+
 .slicebk .button {
 	display: inline-flex;
 	align-items: center;
@@ -1604,6 +1609,11 @@
 }
 
 /* Job progress ---------------------------------------------------------- */
+
+#slicebk-restore-result,
+.slicebk-job {
+	scroll-margin-top: 50px;
+}
 
 .slicebk-job {
 	margin-bottom: 20px;

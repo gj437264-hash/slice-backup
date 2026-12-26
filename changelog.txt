@@ -33,6 +33,7 @@ Data-safety release: problems found by testing how 2.4.0 fails.
 * Changed: redirects for moved pages are created switched off, so you can look before they go live; rebuilding the list switches it off again. Old-server rules work for a site in a folder, and the redirect list uses each network site's address.
 * If several sites shared one `SLICE_BACKUP_DIR` before this version and a site lists no backups after the update, its files are in another subfolder of `slice-backup-temp` there: move them into the folder the System tab shows.
 * Faster uploads from the browser: on a quick connection the pieces grow from 8 MB to up to 32 MB, so a large backup needs far fewer requests. A rejected or timed-out piece goes back to the smaller size.
+* When you start a backup, restore or transfer, the page now scrolls to its progress, which could be out of view before, and a restore report opens at its heading. Icons in buttons are centred.
 
 = 2.4.0 =
 Security release: storage endpoints, SFTP, the webhook and encrypted backups.

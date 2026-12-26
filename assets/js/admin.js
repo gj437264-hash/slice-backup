@@ -399,7 +399,21 @@
 			var payload = Object.assign({ type: type }, data || {});
 			return request('slice_backup_job_start', payload).then(function (job) {
 				Jobs.follow(job, job.token, handlers || {});
+				Jobs.reveal();
 			});
+		},
+
+		/**
+		 * Scrolls to the progress card after a click started a job: the card is at the top of the
+		 * page, the start buttons are further down.
+		 */
+		reveal: function () {
+			var card = $('#slicebk-job');
+			var box = card.getBoundingClientRect();
+			if (box.top < 50 || box.bottom > window.innerHeight) { // 50: the WordPress toolbar covers the top.
+				var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+				card.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+			}
 		},
 
 		follow: function (job, token, handlers) {
@@ -1787,6 +1801,12 @@
 		});
 	}
 
+	// focus() alone centres a report that is longer than the screen, so its heading is out of view.
+	function focusFromTop(target) {
+		target.focus({ preventScroll: true });
+		target.scrollIntoView({ block: 'start' });
+	}
+
 	function showRestoreResult(job) {
 		var res = job.result || {};
 		activateTab('import');
@@ -1795,7 +1815,7 @@
 		target.textContent = '';
 		target.appendChild(renderReport(res, true, job));
 		target.hidden = false;
-		target.focus();
+		focusFromTop(target);
 		toast(__('Restore finished.', D));
 		refreshRollbackBanner();
 		flowEvent('restore');
@@ -1821,7 +1841,7 @@
 		appendActionsAndLog(wrap, job.actions, job.logUrl);
 		target.appendChild(wrap);
 		target.hidden = false;
-		target.focus();
+		focusFromTop(target);
 		refreshRollbackBanner();
 	}
 
@@ -2500,6 +2520,7 @@
 			}
 			request('slice_backup_schedule_now').then(function (job) {
 				Jobs.follow(job, job.token, handlersFor('export'));
+				Jobs.reveal();
 			}).catch(function (error) { toast(error.message, 'error'); });
 		});
 	}
