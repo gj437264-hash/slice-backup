@@ -4,7 +4,7 @@ Tags: backup, migration, restore, cloud backup, encryption
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 2.4.0
+Stable tag: 2.4.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -184,7 +184,7 @@ Yes, under Settings > Before updates (off by default). Before a plugin, theme or
 
 Temporary backup files are stored in `wp-content/uploads/slice-backup-temp/`, inside a folder with a random name. If cloud storage is configured, copies are also stored in your configured cloud bucket or storage account.
 
-To keep them outside the website, create a folder that no website serves and PHP can write to, and add its full path to `wp-config.php`: `define( 'SLICE_BACKUP_DIR', '/home/me/backups' );`. Existing backups are moved there when the server can do it in one step; otherwise the System tab tells you which files to move. See [Backup file protection](https://gj437264-hash.github.io/slice-backup-main/docs.html#security).
+To keep them outside the website, create a folder that no website serves and PHP can write to, and add its full path to `wp-config.php`: `define( 'SLICE_BACKUP_DIR', '/home/me/backups' );`. Existing backups are moved there when the server can do it in one step; otherwise the System tab tells you which files to move. Several sites can use the same folder: each keeps its own subfolder in it. See [Backup file protection](https://gj437264-hash.github.io/slice-backup-main/docs.html#security).
 
 = Will I be logged out after a restore? =
 
@@ -230,18 +230,18 @@ Each external service below is contacted only after you configure or explicitly 
 * DigitalOcean Spaces — [Terms](https://www.digitalocean.com/legal/terms-of-service-agreement), [Privacy](https://www.digitalocean.com/legal/privacy-policy)
 * MinIO, or another custom S3-compatible endpoint you point the plugin at — this is infrastructure you (or your own host) operate or choose; review that provider's own terms and privacy policy. MinIO project: [min.io](https://min.io/)
 
-**Dropbox** (storage destination, and importing a shared link). Contacted only when you connect a Dropbox account as a destination, run a backup, restore or "Test Connection" against it, or paste a Dropbox share link to import. Hosts contacted: `www.dropbox.com` (the OAuth 2 PKCE authorisation page you open yourself), `api.dropboxapi.com` and `content.dropboxapi.com`. What is sent: the bundle's bytes, the file name and folder path inside the app folder, and an OAuth 2 access token for the Dropbox app you created in your own account. Storage operations are confined to that app's App folder. [Dropbox Terms](https://www.dropbox.com/terms), [Dropbox Privacy Policy](https://www.dropbox.com/privacy).
+**Dropbox** (storage destination, and importing a shared link). Contacted only when you connect a Dropbox account as a destination, run a backup, restore or "Test Connection" against it, open the Backups or Restore tab (which lists the backups stored there), or paste a Dropbox share link to import. Hosts contacted: `www.dropbox.com` (the OAuth 2 PKCE authorisation page you open yourself, and the file behind a share link), `api.dropboxapi.com` and `content.dropboxapi.com`. What is sent: the bundle's bytes, the file name and folder path inside the app folder, and an OAuth 2 access token for the Dropbox app you created in your own account. Storage operations are confined to that app's App folder. [Dropbox Terms](https://www.dropbox.com/terms), [Dropbox Privacy Policy](https://www.dropbox.com/privacy).
 
 **Google Drive and OneDrive/SharePoint** (importing a shared link). Used only by the "Import from a link" feature. Contacted only when you paste a public "share" link and start the import: Slice Backup sends an HTTP GET request (with a Range header, and no credentials) to the provider's file-content URL for that specific link, and receives the bundle's bytes. Hosts contacted: `drive.google.com`, `docs.google.com` and `drive.usercontent.google.com` for a Google Drive link; `1drv.ms`, `onedrive.live.com`, `api.onedrive.com` and your `*.sharepoint.com` host for a OneDrive or SharePoint link. Nothing else in your Google or Microsoft account is signed in to, browsed or accessed. "Import from a link" also accepts any other public web address that serves a bundle (and follows the redirects that address sends, up to five, always through WordPress's safe-request rules that refuse private and local addresses); those hosts are whichever server you paste a link for, for example `dl.dropboxusercontent.com` after a Dropbox link.
 
 * Google Drive — [Terms](https://policies.google.com/terms), [Privacy Policy](https://policies.google.com/privacy)
 * OneDrive / SharePoint — [Microsoft Services Agreement](https://www.microsoft.com/en-us/servicesagreement), [Microsoft Privacy Statement](https://www.microsoft.com/en-us/privacy/privacystatement)
 
-**SFTP.** Contacted only when you configure an SFTP destination and run a backup, restore or "Test Connection". Slice Backup connects to the host and port you enter and sends the user name and the password or private key you provide, then transfers the bundle's bytes. This is typically your own server or one operated by your own host; review its operator's terms and privacy policy.
+**SFTP.** Contacted only when you configure an SFTP destination and run a backup, restore or "Test Connection", or open the Backups or Restore tab, which lists the backups stored there. Slice Backup connects to the host and port you enter and sends the user name and the password or private key you provide, then transfers the bundle's bytes. This is typically your own server or one operated by your own host; review its operator's terms and privacy policy.
 
 **Site-to-site transfer.** Contacted only when you create or enter a valid transfer key. Slice Backup then sends (or receives) the backup bundle directly between the two WordPress sites you control, over the REST API of the other site, with each request, and each answer, signed using HMAC-SHA256. The host contacted is the address of the other site, which you supply; it must be a public https address (a private-network or http address is refused unless a developer allows it with the `slice_backup_peer_allow_insecure` filter).
 
-**Webhooks.** Contacted only when you configure a webhook URL. After each scheduled backup, Slice Backup sends a JSON summary to that URL via an HTTP POST: whether the backup succeeded or failed, your site's URL, the time, the bundle's file name and size, whether it was encrypted and uploaded to cloud storage, the job's identifier, and any error or warning text. No backup content, download link or other site data is sent. Since the URL is one you supply, review that destination's own terms and privacy policy.
+**Webhooks.** Contacted only when you configure a webhook URL. After each scheduled backup, Slice Backup sends a JSON summary to that URL via an HTTP POST: whether the backup succeeded or failed, your site's URL, the time, the bundle's file name and size, whether it was encrypted and uploaded to cloud storage, the result of its verification, the job's identifier, and any error or warning text. No backup content, download link or other site data is sent. Since the URL is one you supply, review that destination's own terms and privacy policy.
 
 **Email notifications.** Sent through WordPress's own `wp_mail()` to the address you configure, so they go out through your site's existing mail setup, not through any service of ours.
 
@@ -261,6 +261,21 @@ Filters: `slice_backup_required_capability`, `slice_backup_chunk_size`, `slice_b
 Actions: `slice_backup_before_export`, `slice_backup_after_export`, `slice_backup_before_restore`, `slice_backup_after_restore`.
 
 == Changelog ==
+
+= 2.4.1 =
+Data-safety release.
+
+* Fixed: sites sharing one `SLICE_BACKUP_DIR` folder could run each other's restores. Each site now keeps its own folder there.
+* Fixed: lost or repeated rows, or an endless backup, for large tables with a binary primary key. Make a new backup if you have such tables.
+* Fixed: restoring a different WordPress core version from the browser could stop the site; it is now refused before anything changes.
+* Fixed: a hidden file such as `.DS_Store` in plugins or themes removed "Undo this restore".
+* Fixed: the Home tab counting another site's or a files-only backup, and clean-up deleting the only full backup.
+* Fixed: unreadable files are now reported; another site's tables in the same database are left alone; failed file copies and oversized database values stop a restore before the switch-over; an interrupted Undo can be run again.
+* Changed: with `DISALLOW_FILE_MODS`, or without the right to install plugins, code parts can be restored only with WP-CLI.
+* Faster backups and restores of large sites; a database-only restore no longer unpacks the media.
+* Faster uploads of large backups from the browser.
+* Fixed many smaller problems in restores, address changes, cloud storage and redirects; see `changelog.txt`.
+* Changed: redirects for moved pages are created switched off.
 
 = 2.4.0 =
 Security and data-safety release. Includes 2.3.0, which was not released separately. PHP 8.2 or newer is now required.
@@ -302,6 +317,9 @@ Other fixes:
 The full list, and all older versions, are in `changelog.txt`, included with the plugin, and on the changelog page linked above.
 
 == Upgrade Notice ==
+
+= 2.4.1 =
+Data-safety fixes for backups, restores and shared backup folders, and faster large sites. If several sites use one SLICE_BACKUP_DIR, check the backups each one lists after updating.
 
 = 2.4.0 =
 Security fixes for restoring backups. Requires PHP 8.2 or newer. The webhook address is now hidden in Settings, a new SFTP server needs a first test before login, and a plain-http or private S3 endpoint needs a tick box. New Home tab.

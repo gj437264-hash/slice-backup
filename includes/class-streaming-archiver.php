@@ -26,6 +26,16 @@ class StreamingArchiver {
     /** Files per zip flush: libzip keeps queued files open until close(). */
     private const FILES_PER_BATCH = 500;
 
+    /** How often one batch is redone because files in it vanished. */
+    private const MAX_RETRIES = 5;
+
+    /** The most one grown batch may hold (see batchSize()). */
+    private const MAX_BATCH_FILES = 5000;
+    private const MAX_BATCH_BYTES = 1073741824;
+
+    /** How many names of left-out files are kept to show. */
+    private const NAMES_KEPT = 10;
+
     /** Root-level files carried by the "server config files" component. */
     public const ROOT_FILES_PATTERN = '/^(wp-config\.php|\.htaccess|robots\.txt|web\.config|favicon\.ico|ads\.txt|app-ads\.txt|google[a-z0-9]+\.html|BingSiteAuth\.xml|sitemap[A-Za-z0-9_-]*\.xml)$/iD'; // D: a name ending in a line break is not a match.
 
@@ -100,9 +110,14 @@ class StreamingArchiver {
 
         $queue    = array();
         $excludes = array();
-        $add      = static function (string $dir, string $prefix, string $component, array $exclude) use (&$queue, &$excludes, $storage, $default): void {
+        $missed   = array();
+        $add      = static function (string $dir, string $prefix, string $component, array $exclude) use (&$queue, &$excludes, &$missed, $storage, $default): void {
             $dir = rtrim(wp_normalize_path($dir), '/');
-            if ($dir === '' || !is_dir($dir) || !is_readable($dir)) {
+            if ($dir === '' || !is_dir($dir)) {
+                return;
+            }
+            if (!is_readable($dir)) {
+                $missed[] = $prefix . '/';
                 return;
             }
             /** Filters absolute paths left out of a bundle component. */
@@ -193,6 +208,8 @@ class StreamingArchiver {
             'list'     => $listFile,
             'queue'    => $queue,
             'excludes' => $excludes,
+            'missed'   => count($missed),
+            'missedNames' => array_slice($missed, 0, self::NAMES_KEPT),
             'files'    => $files,
             'bytes'    => $bytes,
         );
@@ -234,12 +251,17 @@ class StreamingArchiver {
             $exclude = $state['excludes'][$component] ?? array();
             $entries = @scandir($dir); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
             if (!is_array($entries)) {
+                self::missed($state, $prefix . '/');
                 continue;
             }
 
             $lines = 'D' . "\t" . $prefix . "\n";
             foreach ($entries as $entry) {
-                if ($entry === '.' || $entry === '..' || strpbrk($entry, "\t\n\r") !== false) {
+                if ($entry === '.' || $entry === '..') {
+                    continue;
+                }
+                if (strpbrk($entry, "\t\n\r") !== false) {
+                    self::missed($state, $prefix . '/' . str_replace(array("\t", "\n", "\r"), ' ', $entry));
                     continue;
                 }
                 $path = $dir . '/' . $entry;
@@ -249,18 +271,37 @@ class StreamingArchiver {
                     }
                 }
                 if (is_dir($path)) {
-                    if (!is_link($path) && !RestoreRollback::isHelperDir($entry)) {
+                    if (RestoreRollback::isHelperDir($entry)) {
+                        continue;
+                    }
+                    if (is_link($path)) {
+                        self::missed($state, $prefix . '/' . $entry . '/');
+                    } else {
                         $state['queue'][] = array($path, $prefix . '/' . $entry, $component);
                     }
                 } elseif (is_file($path) && !is_link($path) && is_readable($path)) { // A symlinked file could point anywhere the web server can read (wp-config.php, say).
                     $lines .= self::line($prefix . '/' . $entry, $path);
                     $state['files']++;
                     $state['bytes'] += (float) @filesize($path); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+                } else {
+                    self::missed($state, $prefix . '/' . $entry); // A link, an unreadable file, or not a file at all.
                 }
             }
             file_put_contents((string) $state['list'], $lines, FILE_APPEND); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
         }
         return empty($state['queue']);
+    }
+
+    /**
+     * Counts a file or folder that is not going into the backup, and keeps the first few names.
+     *
+     * @param array<string, mixed> $state
+     */
+    private static function missed(array &$state, string $name): void {
+        $state['missed'] = (int) ($state['missed'] ?? 0) + 1;
+        if ($state['missed'] <= self::NAMES_KEPT) {
+            $state['missedNames'][] = $name;
+        }
     }
 
     public static function line(string $zipPath, string $absPath): string {
@@ -291,18 +332,36 @@ class StreamingArchiver {
     }
 
     /**
+     * How much the next batch may add. Closing the archive writes all of it out again, so equal
+     * batches take time in proportion to the square of its size; batches that grow with it do not.
+     * After a request was stopped ($grow false) the batches stay small.
+     *
+     * @param array<string, mixed> $state
+     * @return array{bytes: float, files: int}
+     */
+    public static function batchSize(array $state, float $byteBudget, bool $grow): array {
+        $grow = $grow && empty($state['retries']); // A batch that had to be redone is not made larger.
+        return array(
+            'bytes' => $grow ? max($byteBudget, min((float) ($state['addedBytes'] ?? 0), (float) self::MAX_BATCH_BYTES)) : $byteBudget,
+            'files' => $grow ? max(self::FILES_PER_BATCH, min((int) ($state['added'] ?? 0), self::MAX_BATCH_FILES)) : self::FILES_PER_BATCH,
+        );
+    }
+
+    /**
      * Adds the next batch of files. Returns true when the archive is complete.
      *
      * @param array<string, mixed> $state
      * @throws \RuntimeException When the archive cannot be written.
      */
-    public static function archiveStep(array &$state, float $deadline, float $byteBudget): bool {
+    public static function archiveStep(array &$state, float $deadline, float $byteBudget, int $fileBudget = self::FILES_PER_BATCH): bool {
         if (!class_exists('ZipArchive')) {
             throw new \RuntimeException(esc_html__('The PHP zip extension (ZipArchive) is required. Ask your host to enable it.', 'slice-backup'));
         }
 
-        $zip   = new \ZipArchive();
-        $flags = empty($state['started']) ? \ZipArchive::CREATE | \ZipArchive::OVERWRITE : 0;
+        $before = $state;
+        $queued = array();
+        $zip    = new \ZipArchive();
+        $flags  = empty($state['started']) ? \ZipArchive::CREATE | \ZipArchive::OVERWRITE : 0;
         if ($zip->open((string) $state['archive'], $flags) !== true) {
             throw new \RuntimeException(esc_html__('Could not open the bundle file for writing. Check free disk space and folder permissions.', 'slice-backup'));
         }
@@ -326,7 +385,7 @@ class StreamingArchiver {
         $batchBytes = 0.0;
         $eof        = false;
         while (true) {
-            if ($batchFiles > 0 && ($batchFiles >= self::FILES_PER_BATCH || $batchBytes >= $byteBudget || microtime(true) >= $deadline)) {
+            if ($batchFiles > 0 && ($batchFiles >= $fileBudget || $batchBytes >= $byteBudget || microtime(true) >= $deadline)) {
                 break;
             }
             $line = fgets($list);
@@ -341,6 +400,7 @@ class StreamingArchiver {
                 $zip->addEmptyDir($parts[1]);
             } elseif ($parts[0] === 'F' && isset($parts[1], $parts[2]) && is_readable($parts[2])) {
                 if ($zip->addFile($parts[2], $parts[1])) {
+                    $queued[] = $parts[2];
                     $extension = strtolower(pathinfo($parts[1], PATHINFO_EXTENSION));
                     if (in_array($extension, self::STORE_EXTENSIONS, true) && method_exists($zip, 'setCompressionName')) {
                         $zip->setCompressionName($parts[1], \ZipArchive::CM_STORE);
@@ -350,12 +410,27 @@ class StreamingArchiver {
                     $batchFiles++;
                     $state['added']++;
                     $state['addedBytes'] += $size;
+                } else {
+                    self::missed($state, $parts[1]);
                 }
+            } elseif ($parts[0] === 'F' && isset($parts[1])) {
+                self::missed($state, $parts[1]); // Gone or unreadable since it was listed.
             }
         }
         fclose($list); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+        unset($state['retries']);
 
-        if (!$zip->close()) {
+        if (!@$zip->close()) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+            // A file deleted while it waited to be written (a cache file, say): do the batch again,
+            // which now leaves it out.
+            foreach ($queued as $path) {
+                clearstatcache(true, $path);
+                if (!is_readable($path) && (int) ($before['retries'] ?? 0) < self::MAX_RETRIES) {
+                    $state            = $before;
+                    $state['retries'] = (int) ($before['retries'] ?? 0) + 1;
+                    return false;
+                }
+            }
             throw new \RuntimeException(esc_html__('Could not write to the bundle. The disk may be full.', 'slice-backup'));
         }
 

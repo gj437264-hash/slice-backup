@@ -602,6 +602,19 @@ slice_backup_after_restore
 
 Summary only; the full text is in `changelog.txt`.
 
+### 2.4.1
+- Fixed: sites sharing one `SLICE_BACKUP_DIR` folder no longer open each other's backups or jobs.
+- Fixed: rows lost or repeated, or an endless backup, for tables with a binary primary key.
+- Fixed: a WordPress core of another version is no longer restored from the browser (it could stop the site).
+- Fixed: a hidden file in plugins or themes removed "Undo this restore".
+- Fixed: the Home tab counted another site's or a files-only backup; clean-up could delete the only full backup.
+- Fixed: unreadable files are reported; another site's tables in the same database are left alone.
+- Fixed: failed file copies and oversized values stop a restore before the switch-over; interrupted Undo and address changes are safe to repeat; safety-copy deletion does not follow links.
+- Changed: with `DISALLOW_FILE_MODS`, or without the right to install plugins, code parts restore only with WP-CLI. Job tokens are no longer stored where keys allow it.
+- Faster backups and restores of large sites; only the chosen parts are unpacked, and files are moved rather than copied.
+- Faster browser uploads on quick connections (pieces grow up to 32 MB, with fallback).
+- Fixed many smaller problems in restores, address changes, time zones, cloud storage and redirects; redirects for moved pages now start switched off.
+
 ### 2.4.0
 - Fixed: a damaged backup is now found while it is unpacked and stops the restore; before, it could be restored and reported as successful.
 - Fixed: rows or values lost from tables with unusual keys or BIT, FLOAT, invisible or generated columns, from rows with large binary values, and special characters on latin1 sites. Rows are now counted, and a backup with missing rows is marked "Verified (partial)".

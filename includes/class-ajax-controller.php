@@ -366,7 +366,7 @@ final class AjaxController {
                 if ($manifest['phpVersion'] !== '' && (int) $manifest['phpVersion'] < 8 && (int) PHP_VERSION >= 8) {
                     $warnings[] = sprintf(
                         /* translators: 1: source PHP version, 2: this server's PHP version. */
-                        __('The source site ran PHP %1$s and this server runs PHP %2$s. Old plugins or themes may not work; the compatibility check will deactivate any that would crash the site.', 'slice-backup'),
+                        __('The source site ran PHP %1$s and this server runs PHP %2$s. Old plugins or themes may not work; the compatibility check lists them, and deactivates them only if you tick that option.', 'slice-backup'),
                         $manifest['phpVersion'],
                         PHP_VERSION
                     );
@@ -822,7 +822,15 @@ final class AjaxController {
             UrlCheck::rows($bundle, 'moved', UrlCheck::MAX_ROWS),
             UrlCheck::rows($bundle, 'suggested', UrlCheck::MAX_ROWS)
         );
-        $lines = RedirectTools::mapRows($rows, (string) $summary['change']['oldBase'], (string) home_url());
+        $homes = array(); // On a network every site has its own address.
+        if (is_multisite()) {
+            foreach (array_unique(array_column($rows, 'b')) as $blog) {
+                if ((int) $blog > 0) {
+                    $homes[(int) $blog] = (string) get_home_url((int) $blog);
+                }
+            }
+        }
+        $lines = RedirectTools::mapRows($rows, (string) $summary['change']['oldBase'], (string) home_url(), $homes);
 
         nocache_headers();
         header('Content-Type: text/csv; charset=utf-8');

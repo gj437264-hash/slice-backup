@@ -51,6 +51,8 @@ $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, Word
     )
 );
 
+require_once __DIR__ . '/includes/class-storage.php';
+
 // What a restore leaves inside wp-content/plugins and wp-content/themes: the hidden safety-copy,
 // staging and scratch folders (old, possibly vulnerable code), and the safety copy's database tables.
 require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-base.php';
@@ -60,17 +62,20 @@ foreach (array(WP_PLUGIN_DIR, get_theme_root()) as $slice_backup_root) {
     $slice_backup_root = wp_normalize_path(untrailingslashit($slice_backup_root));
     foreach ((array) $slice_backup_cleaner->dirlist($slice_backup_root, true, false) as $slice_backup_name => $slice_backup_entry) {
         if ('d' === $slice_backup_entry['type'] && preg_match('/^\.slice-backup-(old|staging|trash)/', (string) $slice_backup_name)) {
-            $slice_backup_cleaner->rmdir($slice_backup_root . '/' . $slice_backup_name, true);
+            \SliceBackup\Storage::removeDirectory($slice_backup_root . '/' . $slice_backup_name); // Removes links without entering them.
         }
     }
 }
 if (is_array($slice_backup_rollback)) {
+    // Keys between the copied tables must not keep any of them from being deleted.
+    $wpdb->query('SET FOREIGN_KEY_CHECKS = 0'); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
     foreach ((array) ($slice_backup_rollback['tables'] ?? array()) as $slice_backup_table) {
         $slice_backup_old = is_array($slice_backup_table) ? ($slice_backup_table['old'] ?? '') : '';
         if (is_string($slice_backup_old) && preg_match('/^slbko[a-z0-9]{3}_[^\x00-\x1F]+$/D', $slice_backup_old)) {
             $wpdb->query($wpdb->prepare('DROP TABLE IF EXISTS %i', $slice_backup_old)); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
         }
     }
+    $wpdb->query('SET FOREIGN_KEY_CHECKS = 1'); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 }
 
 // The temporary restore guard (normally removed when a restore ends).
@@ -98,23 +103,33 @@ if (defined('SLICE_BACKUP_DIR') && is_string(SLICE_BACKUP_DIR) && preg_match('#^
     $slice_backup_roots[] = wp_normalize_path(trailingslashit(trim(SLICE_BACKUP_DIR)) . 'slice-backup-temp');
 }
 
+// A folder set with SLICE_BACKUP_DIR can be shared: only this site's own folders in it are touched.
+
 $slice_backup_delete_bundles = defined('SLICE_BACKUP_DELETE_BUNDLES_ON_UNINSTALL') && SLICE_BACKUP_DELETE_BUNDLES_ON_UNINSTALL;
 $slice_backup_fs             = new WP_Filesystem_Direct(null);
 
-foreach (array_unique($slice_backup_roots) as $slice_backup_root) {
+foreach (array_unique($slice_backup_roots) as $slice_backup_index => $slice_backup_root) {
     if (!is_dir($slice_backup_root)) {
         continue;
     }
-    if ($slice_backup_delete_bundles) {
+    $slice_backup_shared = $slice_backup_index > 0;
+    if ($slice_backup_delete_bundles && !$slice_backup_shared) {
         $slice_backup_fs->rmdir($slice_backup_root, true);
         continue;
     }
 
-    $slice_backup_dirs = array($slice_backup_root);
+    $slice_backup_dirs = $slice_backup_shared ? array() : array($slice_backup_root);
     foreach ((array) $slice_backup_fs->dirlist($slice_backup_root, true, false) as $slice_backup_name => $slice_backup_entry) {
-        if ('d' === $slice_backup_entry['type'] && preg_match('/^[a-f0-9]{32}$/', (string) $slice_backup_name)) {
+        if ('d' === $slice_backup_entry['type'] && preg_match('/^[a-f0-9]{32}$/', (string) $slice_backup_name)
+            && (!$slice_backup_shared || \SliceBackup\Storage::ownsVault($slice_backup_root, (string) $slice_backup_name))) {
             $slice_backup_dirs[] = $slice_backup_root . '/' . $slice_backup_name;
         }
+    }
+    if ($slice_backup_delete_bundles) {
+        foreach ($slice_backup_dirs as $slice_backup_dir) {
+            $slice_backup_fs->rmdir($slice_backup_dir, true);
+        }
+        continue;
     }
 
     // Tables of a restore that never finished: only those its own job file names (another site can share the database).
@@ -146,7 +161,7 @@ foreach (array_unique($slice_backup_roots) as $slice_backup_root) {
                     continue;
                 }
                 $slice_backup_fs->rmdir($slice_backup_path, true);
-            } elseif (!preg_match('/\.(zip|slicebk)$/i', (string) $slice_backup_name) && !in_array($slice_backup_name, array('.htaccess', 'web.config', 'index.php', 'index.html'), true)) {
+            } elseif (!preg_match('/\.(zip|slicebk)$/i', (string) $slice_backup_name) && !in_array($slice_backup_name, array('.htaccess', 'web.config', 'index.php', 'index.html', '.vault', '.site'), true)) { // The two markers say whose folder it is.
                 wp_delete_file($slice_backup_path);
             }
         }

@@ -84,6 +84,17 @@ final class Storage {
 
             // Two requests can create a folder at the same moment: everyone uses the first marked one by name.
             $segment = self::findVault($root);
+            if ($segment === '') {
+                // Its markers could not be written (a full disk): the shared top folder is never used instead.
+                self::removeDirectory($dir);
+                throw new \RuntimeException(
+                    esc_html(sprintf(
+                        /* translators: %s: folder path. */
+                        __('Could not create the storage folder %s. Make sure the folder it is in exists and is writable.', 'slice-backup'),
+                        $dir
+                    ))
+                );
+            }
             if ($root . '/' . $segment !== $dir) {
                 self::removeDirectory($dir);
             } else {
@@ -92,6 +103,9 @@ final class Storage {
         }
 
         $dir = $root . '/' . $segment;
+        if ($root !== self::defaultRoot()) {
+            self::markVault($root, $segment); // Brings the folder's record of this site up to date.
+        }
         self::protectDirectory($dir);
         self::$dir = $dir;
         return $dir;
@@ -198,6 +212,9 @@ final class Storage {
     /** Marker file inside the storage folder (see vaultMarker()). */
     private const VAULT_MARKER = '.vault';
 
+    /** Which site a storage folder in SLICE_BACKUP_DIR belongs to (see ownsVault()). */
+    private const SITE_MARKER = '.site';
+
     /**
      * What the marker file of the storage folder $name must contain: a keyed hash of its name.
      * Only this site can write it, so a folder that arrives from outside (for example inside a
@@ -208,7 +225,145 @@ final class Storage {
     }
 
     private static function markVault(string $root, string $name): void {
-        file_put_contents($root . '/' . $name . '/' . self::VAULT_MARKER, self::vaultMarker($name)); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Writes a small marker file into this plugin's own folder.
+        self::writeIfChanged($root . '/' . $name . '/' . self::VAULT_MARKER, self::vaultMarker($name));
+        if ($root !== self::defaultRoot()) {
+            self::writeIfChanged($root . '/' . $name . '/' . self::SITE_MARKER, (string) wp_json_encode(self::siteIdentity()));
+        }
+    }
+
+    private static function writeIfChanged(string $file, string $content): void {
+        if (is_file($file) && (string) file_get_contents($file) === $content) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reads a small marker file this plugin wrote.
+            return;
+        }
+        // Written beside it and moved into place, so no request ever reads half a marker.
+        $part = $file . '.' . bin2hex(random_bytes(4));
+        if (file_put_contents($part, $content) !== strlen($content) || !@rename($part, $file)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents, WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.rename_rename
+            if (is_file($part)) {
+                wp_delete_file($part);
+            }
+        }
+    }
+
+    /**
+     * What tells this site apart from another one that uses the same SLICE_BACKUP_DIR: its address, and
+     * where it runs (server name, path and database). The address is enough to recognise it. The place
+     * alone is not, because containers often share a path and database name: it counts only together
+     * with this site's security keys (see ownsVault()), so a new domain does not lose the folder.
+     *
+     * @return array{url: string, install: string}
+     */
+    private static function siteIdentity(): array {
+        global $wpdb;
+        $url = strtolower((string) preg_replace('#^https?://#i', '', rtrim((string) network_home_url(), '/')));
+        return array(
+            'url'     => hash('sha256', $url),
+            'install' => hash('sha256', php_uname('n') . '|' . wp_normalize_path(ABSPATH) . '|' . (defined('DB_HOST') ? DB_HOST : '') . '|' . (defined('DB_NAME') ? DB_NAME : '') . '|' . (isset($wpdb->base_prefix) ? $wpdb->base_prefix : '')),
+        );
+    }
+
+    /**
+     * Whether the storage folder $name inside $root belongs to this site.
+     */
+    public static function ownsVault(string $root, string $name): bool {
+        return $root === self::defaultRoot() ? self::isMarkedVault($root, $name) : self::claimOn($root, $name) > 0;
+    }
+
+    /**
+     * How good this site's claim on a folder in SLICE_BACKUP_DIR is, which several sites can share.
+     * The site takes the folder with the best claim; 0 means it is not this site's.
+     *
+     *  5  its security keys (the marker), its address and its place (server, path, database)
+     *  4  its security keys and its place: the address has changed
+     *  3  its security keys and its address: it has moved. This ranks below 4, because a copy of a site
+     *     (same keys) that is given the original's address must still find its own folder.
+     *  2  no record of a site (made by 2.4.0, or damaged): the marker, or nothing but this site's backups
+     *  1  only the address: the keys have changed. Another site that now has this address also gets
+     *     this far, which is why its own folder, found above, comes first.
+     */
+    private static function claimOn(string $root, string $name): int {
+        $file   = $root . '/' . $name . '/' . self::SITE_MARKER;
+        $stored = is_file($file) && (int) filesize($file) <= 512 ? json_decode((string) file_get_contents($file), true) : null; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reads a small marker file this plugin wrote.
+        $marked = self::isMarkedVault($root, $name);
+
+        if (!is_array($stored) || !isset($stored['url'], $stored['install']) || !is_string($stored['url']) || !is_string($stored['install'])) {
+            $made = self::backupsMadeHere($root . '/' . $name);
+            if ($made === 'all') {
+                return 2;
+            }
+            // A job left by another address speaks against the marker only where no backup of this site lies.
+            return $marked && ($made === 'some' || !self::runsOtherSitesJob($root . '/' . $name)) ? 2 : 0;
+        }
+        $site  = self::siteIdentity();
+        $url   = hash_equals($site['url'], $stored['url']);
+        $place = hash_equals($site['install'], $stored['install']);
+        if ($marked && $place) {
+            return $url ? 5 : 4;
+        }
+        if ($url) {
+            return $marked ? 3 : 1;
+        }
+        return 0;
+    }
+
+    /**
+     * Whether the backups in a folder have names this site gives: 'all' of them, 'some' or 'none'.
+     * Names from before the site mark hold only the host, which sites in folders of one host share, so
+     * they count only for a site at the top of its host.
+     */
+    private static function backupsMadeHere(string $dir): string {
+        $own   = 0;
+        $other = 0;
+        $top   = trim((string) wp_parse_url(home_url(), PHP_URL_PATH), '/') === '';
+        foreach ((array) scandir($dir) as $file) {
+            if (is_string($file) && self::isBundleName($file)) {
+                if (self::hasSiteMark($file) || ($top && self::isOwnName($file))) {
+                    ++$own;
+                } else {
+                    ++$other;
+                }
+            }
+        }
+        if ($own === 0) {
+            return 'none';
+        }
+        return $other === 0 ? 'all' : 'some';
+    }
+
+    /** Whether the job registered in $dir was started by a site with another host name. */
+    private static function runsOtherSitesJob(string $dir): bool {
+        foreach (is_dir($dir . '/jobs') ? (array) scandir($dir . '/jobs') : array() as $entry) {
+            if (!is_string($entry) || preg_match('/^active(?:-[a-z0-9]{16})?$/', $entry) !== 1) {
+                continue;
+            }
+            $id    = trim((string) file_get_contents($dir . '/jobs/' . $entry)); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+            $state = preg_match('/^[0-9]{8}-[0-9]{6}-[a-z0-9]{8}$/', $id) === 1 ? $dir . '/jobs/' . $id . '/state.json' : '';
+            $job   = $state !== '' && is_file($state) ? json_decode((string) file_get_contents($state), true) : null; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+            $host  = is_array($job) && is_string($job['options']['_siteUrl'] ?? null) ? strtolower((string) wp_parse_url($job['options']['_siteUrl'], PHP_URL_HOST)) : '';
+            $here  = array(strtolower((string) wp_parse_url(network_home_url(), PHP_URL_HOST)), strtolower((string) wp_parse_url(home_url(), PHP_URL_HOST)));
+            // On a network, subsites have addresses of their own, so a host says nothing there.
+            if ($host !== '' && !is_multisite() && !in_array($host, $here, true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Number of folders next to this site's own that it does not use (another site's, or this site's
+     * from before it moved). Only possible with SLICE_BACKUP_DIR.
+     */
+    public static function otherSitesFolders(): int {
+        $root  = self::root();
+        $count = 0;
+        if ($root === self::defaultRoot() || !is_dir($root)) {
+            return 0;
+        }
+        foreach ((array) scandir($root) as $entry) {
+            if (is_string($entry) && preg_match('/^[a-f0-9]{32}$/', $entry) === 1 && is_dir($root . '/' . $entry) && !self::ownsVault($root, $entry)) {
+                $count++;
+            }
+        }
+        return $count;
     }
 
     private static function isMarkedVault(string $root, string $name): bool {
@@ -237,6 +392,19 @@ final class Storage {
             }
         }
         sort($found);
+        if ($root !== self::defaultRoot()) {
+            // SLICE_BACKUP_DIR: the best claim wins, and a folder nothing speaks for is never taken.
+            $best  = '';
+            $claim = 0;
+            foreach ($found as $entry) {
+                $score = self::claimOn($root, $entry);
+                if ($score > $claim) {
+                    $best  = $entry;
+                    $claim = $score;
+                }
+            }
+            return $best;
+        }
         foreach ($found as $entry) {
             if (self::isMarkedVault($root, $entry)) {
                 return $entry;
@@ -600,24 +768,64 @@ final class Storage {
             return array();
         }
 
-        $own = array();
-        foreach (self::listBundles() as $bundle) {
+        // Counted apart, so that backups of files alone never push out the ones that hold the database.
+        // What an encrypted backup holds cannot be read from it: the history noted it when it was made.
+        $own        = array('db' => array(), 'files' => array());
+        $keepAlways = array(
+            $protect,
+            Verifier::newestVerified(), // Never rotate out the newest backup that passed verification,
+        );
+        $newestWithDb = '';
+        $newestFull   = '';
+        $history      = Verifier::history();
+        foreach (self::listBundles() as $bundle) { // Newest first.
             if ($bundle['scheduled'] || PreUpdate::isRecoveryPoint($bundle['filename'])) {
                 continue; // Scheduled backups and recovery points follow their own retention rules.
             }
-            if (self::isOwnBundle($bundle)) {
-                $own[] = $bundle['filename'];
+            if (!self::isOwnBundle($bundle)) {
+                continue;
             }
-        }
+            $name  = (string) $bundle['filename'];
+            $holds = self::holds($bundle);
+            if (empty($bundle['manifest']['components']) && isset($history[$name]['db'])) {
+                $holds['db'] = $history[$name]['db'];
+            }
+            $own[$holds['db'] ? 'db' : 'files'][] = $name;
 
-        $deleted  = array();
-        $verified = Verifier::newestVerified(); // Never rotate out the newest backup that passed verification.
-        foreach (array_slice($own, $keep) as $file) {
-            if ($file !== $protect && $file !== $verified && self::delete($file)) {
-                $deleted[] = $file;
+            $record = Verifier::readSidecar($name);
+            if (!$holds['db'] || ($record !== null && $record['level'] === 'failed') || ($history[$name]['level'] ?? '') === 'failed') {
+                continue;
+            }
+            $newestWithDb = $newestWithDb !== '' ? $newestWithDb : $name; // nor the newest one with the database,
+            $newestFull   = $newestFull !== '' || !$holds['uploads'] ? $newestFull : $name; // or with media too.
+        }
+        array_push($keepAlways, $newestWithDb, $newestFull);
+
+        $deleted = array();
+        foreach ($own as $files) {
+            foreach (array_slice($files, $keep) as $file) {
+                if (!in_array($file, $keepAlways, true) && self::delete($file)) {
+                    $deleted[] = $file;
+                }
             }
         }
         return $deleted;
+    }
+
+    /**
+     * Whether a listed backup holds the database and the media files: from its manifest, or from the
+     * kind of backup in its name when the manifest cannot be read (encrypted).
+     *
+     * @param array<string, mixed> $bundle
+     * @return array{db: bool, uploads: bool}
+     */
+    private static function holds(array $bundle): array {
+        if (is_array($bundle['manifest'] ?? null) && !empty($bundle['manifest']['components'])) {
+            $components = (array) $bundle['manifest']['components'];
+            return array('db' => in_array('db', $components, true), 'uploads' => in_array('uploads', $components, true));
+        }
+        $type = preg_match('/-(full-core|full|db|media|custom|bundle)-\d{8}-\d{6}-/', (string) $bundle['filename'], $m) === 1 ? $m[1] : '';
+        return array('db' => $type !== 'media', 'uploads' => in_array($type, array('full', 'full-core', 'media'), true));
     }
 
     /**
@@ -775,7 +983,7 @@ final class Storage {
                 return $root; // A job of an earlier version.
             }
             foreach ((array) scandir($root) as $entry) {
-                if (is_string($entry) && preg_match('/^[a-f0-9]{32}$/', $entry) === 1 && self::isMarkedVault($root, $entry)) {
+                if (is_string($entry) && preg_match('/^[a-f0-9]{32}$/', $entry) === 1 && self::ownsVault($root, $entry)) {
                     return $root . '/' . $entry;
                 }
             }
@@ -854,6 +1062,10 @@ final class Storage {
 
             if (strpos($entry, 'extract_') === 0 && is_dir($path)) {
                 self::removeDirectory($path);
+            } elseif (preg_match('/^verify-[a-z0-9]{20}\.(?:zip|tmp)$/', $entry) === 1 && is_file($path) && ($now - (int) filemtime($path)) > HOUR_IN_SECONDS) {
+                wp_delete_file($path); // A decrypted copy left by a verification that was stopped.
+            } elseif (strpos($entry, 'rootfiles-') === 0 && is_dir($path) && ($now - (int) filemtime($path)) > 7 * DAY_IN_SECONDS) {
+                self::removeDirectory($path);
             } elseif (preg_match('/^database-[a-z0-9]+\.sql$/', $entry) && is_file($path)) {
                 wp_delete_file($path);
             } elseif (substr($entry, -5) === '.part' && is_file($path) && ($now - (int) filemtime($path)) > DAY_IN_SECONDS) {
@@ -866,10 +1078,61 @@ final class Storage {
      * Recursively removes a directory.
      */
     public static function removeDirectory(string $dir): void {
+        $dir = rtrim($dir, '/\\');
+        if (@lstat($dir) === false) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+            return;
+        }
+        if (self::isLink($dir)) { // The folder itself can be a link or junction: it goes, its target stays.
+            self::removeLink($dir);
+            return;
+        }
         if (!is_dir($dir)) {
             return;
         }
-        self::filesystem()->rmdir($dir, true);
+        foreach ((array) scandir($dir) as $entry) {
+            if (!is_string($entry) || $entry === '.' || $entry === '..') {
+                continue;
+            }
+            $path = $dir . '/' . $entry;
+            // A link is removed, never entered: what it points at may be anywhere on the server.
+            if (is_file($path) && !is_link($path)) {
+                wp_delete_file($path); // Checked first: asking where every file resolves to is slow.
+            } elseif (self::isLink($path)) {
+                self::removeLink($path);
+            } elseif (is_dir($path)) {
+                self::removeDirectory($path);
+            } else {
+                wp_delete_file($path);
+            }
+        }
+        @rmdir($dir); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+    }
+
+    /**
+     * Whether a path is a link. is_link() does not see a Windows junction, so there anything that
+     * resolves to another place than where it sits counts too.
+     */
+    private static function isLink(string $path): bool {
+        if (is_link($path)) {
+            return true;
+        }
+        if (DIRECTORY_SEPARATOR !== '\\') {
+            return false;
+        }
+        $real   = realpath($path);
+        $parent = realpath(dirname($path));
+        if ($real === false || $parent === false) {
+            return !is_dir($path) && !is_file($path); // A junction whose target is gone.
+        }
+        $path = str_replace('\\', '/', $path);
+        return strcasecmp($real, rtrim($parent, '\\') . '\\' . substr($path, (int) strrpos($path, '/') + 1)) !== 0;
+    }
+
+    /** Removes a link or junction itself. */
+    private static function removeLink(string $path): void {
+        if (!@unlink($path)) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- wp_delete_file() cannot remove a link to a folder on Windows.
+            @rmdir($path); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+        }
     }
 
     /**

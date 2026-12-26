@@ -252,8 +252,10 @@ class MigratorEngine {
                 $passphrase = Plugin::storedPassphrase();
             }
             // Fails fast on a wrong passphrase.
-            Crypto::readEncryptedManifest($path, $passphrase);
-            $sealed = Crypto::seal($passphrase);
+            $manifest = Crypto::readEncryptedManifest($path, $passphrase);
+            $sealed   = Crypto::seal($passphrase);
+        } else {
+            $manifest = Storage::readManifest($path);
         }
         if (!class_exists('ZipArchive')) {
             throw new \RuntimeException(esc_html__('The PHP zip extension (ZipArchive) is required. Ask your host to enable it.', 'slice-backup'));
@@ -279,6 +281,13 @@ class MigratorEngine {
                 __('Nothing could be restored here. %s', 'slice-backup'),
                 implode(' ', array_values($skippedParts))
             )));
+        }
+
+        self::refuseForbiddenCode($want);
+
+        // Said before anything starts; the unpacked files are checked again before anything changes.
+        if ($want['wp_core'] && is_array($manifest) && is_string($manifest['wp_version'] ?? null) && $manifest['wp_version'] !== '') {
+            self::refuseOtherCoreVersion($manifest['wp_version']);
         }
 
         $steps = array();
@@ -589,8 +598,17 @@ class MigratorEngine {
                     $job->state[$step] = array();
                 }
                 $stepState = $job->state[$step];
-                $done      = self::runStep($job, $step, $stepState, $deadline, $budget);
+                try {
+                    $done = self::runStep($job, $step, $stepState, $deadline, $budget);
+                } finally {
+                    if ($step === 'upload') {
+                        $job->state[$step] = $stepState; // A failed upload must still be known, to be cancelled.
+                    }
+                }
                 $job->state[$step] = $stepState;
+                if (!$done) {
+                    self::refuseEndlessTransfer($job, $step, $stepState);
+                }
 
                 // This step ran without crashing: earlier crashes here were not deterministic.
                 unset($job->recovery['crashes'], $job->recovery['cursor']);
@@ -608,7 +626,9 @@ class MigratorEngine {
                     // A new step starts at its own speed.
                     MemoryBudget::setFactor(1 / (2 ** self::slowdown($job)));
                 }
-                $job->save();
+                if (!$job->save()) {
+                    throw new \RuntimeException(esc_html__('The progress of this job could not be saved. The disk may be full.', 'slice-backup'));
+                }
                 self::moveInflight($job);
             }
         } catch (\Throwable $e) {
@@ -628,6 +648,24 @@ class MigratorEngine {
         return $job;
     }
 
+    /**
+     * A download or upload that keeps coming back without having moved would hold the job slot for ever.
+     *
+     * @param array<string, mixed> $state
+     * @throws \RuntimeException After many rounds without progress.
+     */
+    private static function refuseEndlessTransfer(Job $job, string $step, array $state): void {
+        if (!in_array($step, array('upload', 'download', 'link_download', 'pull_download', 'push'), true) || !isset($state['offset'])) {
+            return;
+        }
+        $seen = (array) ($job->data['moved'] ?? array());
+        $same = ($seen['step'] ?? '') === $step && (float) ($seen['offset'] ?? -1) === (float) $state['offset'];
+        $job->data['moved'] = array('step' => $step, 'offset' => (float) $state['offset'], 'rounds' => $same ? (int) ($seen['rounds'] ?? 0) + 1 : 0);
+        if ($job->data['moved']['rounds'] >= 20) {
+            throw new \RuntimeException(esc_html__('The transfer stopped making progress, so it was ended. Check the other side and try again.', 'slice-backup'));
+        }
+    }
+
     /* ------------------------------------------------------------------ */
     /* Crash recovery                                                      */
     /* ------------------------------------------------------------------ */
@@ -644,7 +682,7 @@ class MigratorEngine {
      * Identifies the saved position of the job: a crash at the same cursor means no progress.
      */
     private static function cursor(Job $job): string {
-        return md5($job->stepIndex . '|' . (string) wp_json_encode($job->state[$job->step()] ?? null));
+        return md5($job->stepIndex . '|' . (string) Job::encode($job->state[$job->step()] ?? null));
     }
 
     private static function beginInflight(Job $job): void {
@@ -1034,7 +1072,7 @@ class MigratorEngine {
                 self::discardStaging($job);
                 RestoreLog::add($job, RestoreLog::ACTION, __('The restore stopped before the site was switched over, so the live database, plugins and themes were left exactly as they were. The staging copies were deleted.', 'slice-backup'));
                 $want    = (array) ($job->options['want'] ?? array());
-                $inPlace = array_intersect(array('uploads', 'languages', 'wp_core', 'root_files'), array_keys(array_filter($want)));
+                $inPlace = array_intersect(array('uploads', 'languages', 'wp_core'), array_keys(array_filter($want)));
                 if (!empty($inPlace) && $job->stepIndex >= (int) array_search('files', $job->steps, true)) {
                     RestoreLog::add(
                         $job,
@@ -1049,6 +1087,10 @@ class MigratorEngine {
                     );
                 }
             } else {
+                RestoreRollback::scheduleCleanup(); // The safety copy expires also when the restore ends early.
+                if (!empty($job->options['want']['root_files']) && is_dir($job->data['extract'] . '/root') && !isset($job->data['summary']['files']['root_files'])) {
+                    RestoreLog::add($job, RestoreLog::WARNING, __('The restore ended before the WordPress folder files (such as .htaccess) were put in place, so this site\'s own files are still there. Restore that part again if you need them.', 'slice-backup'));
+                }
                 $inspector = new CompatibilityInspector();
                 $inspector->setLogger(self::logger($job));
                 if (!empty($job->options['isolate']) && !empty($job->data['report']['items'])) {
@@ -1385,6 +1427,15 @@ class MigratorEngine {
                 self::remember($file, $state);
                 if ($done) {
                     $job->data['dbTables'] = count($state['tables']);
+                    global $wpdb;
+                    $others = DbUtil::otherSitesTables(DbUtil::tables(), (string) $wpdb->base_prefix);
+                    if ($others !== array()) {
+                        $job->warnings[] = sprintf(
+                            /* translators: %s: comma-separated table names. */
+                            __('Tables of another WordPress site in this database are not in this backup: %s', 'slice-backup'),
+                            implode(', ', array_slice($others, 0, 20))
+                        );
+                    }
                     $short                 = array_map('strval', (array) ($state['short'] ?? array()));
                     if ($short !== array()) {
                         $job->data['dbShort'] = count($short);
@@ -1424,6 +1475,8 @@ class MigratorEngine {
                 if ($done) {
                     $job->data['files'] = (int) $state['files'];
                     $job->data['bytes'] = (float) $state['bytes'];
+                    $job->data['missed']      = (int) ($state['missed'] ?? 0);
+                    $job->data['missedNames'] = (array) ($state['missedNames'] ?? array());
                 }
                 return $done;
 
@@ -1457,12 +1510,16 @@ class MigratorEngine {
                 return $done;
 
             case 'archive':
+                if (isset($job->data['archived'])) {
+                    return true; // Finished by a request that was stopped before it could say so.
+                }
                 if (empty($state)) {
                     $hasDb = in_array('dump', $job->steps, true);
                     $state = StreamingArchiver::beginArchive((string) $job->data['list'], $hasDb ? (string) $job->data['sql'] : null, (array) $job->data['manifest'], (string) $job->data['zip'], (int) ($job->data['files'] ?? 0), (float) ($job->data['bytes'] ?? 0));
                 }
                 $byteBudget = max(64.0, $budget * 15.0) * MB_IN_BYTES;
-                $done       = StreamingArchiver::archiveStep($state, $deadline, $byteBudget);
+                $batch      = StreamingArchiver::batchSize($state, $byteBudget, self::slowdown($job) === 0);
+                $done       = StreamingArchiver::archiveStep($state, $deadline, $batch['bytes'], $batch['files']);
                 $fraction   = (float) $state['totalBytes'] > 0 ? (float) $state['addedBytes'] / (float) $state['totalBytes'] : ($done ? 1.0 : 0.0);
                 self::setProgress(
                     $job,
@@ -1473,9 +1530,19 @@ class MigratorEngine {
                 );
                 if ($done) {
                     $job->data['archived'] = (int) $state['added'];
+                    $job->data['missed']   = (int) ($job->data['missed'] ?? 0) + (int) ($state['missed'] ?? 0);
+                    if ($job->data['missed'] > 0) {
+                        $job->warnings[] = sprintf(
+                            /* translators: 1: number of files and folders, 2: comma-separated names. */
+                            __('%1$s files or folders are not in this backup, because they could not be read or are links, which are never followed. Among them: %2$s', 'slice-backup'),
+                            number_format_i18n($job->data['missed']),
+                            implode(', ', array_slice(array_merge((array) ($job->data['missedNames'] ?? array()), (array) ($state['missedNames'] ?? array())), 0, 10))
+                        );
+                    }
+                    $job->data['file'] = (string) $job->data['zip'];
+                    $job->save(); // Before the files the step reads are deleted.
                     wp_delete_file((string) $job->data['list']);
                     wp_delete_file((string) $job->data['sql']);
-                    $job->data['file'] = (string) $job->data['zip'];
                 }
                 return $done;
 
@@ -1496,8 +1563,7 @@ class MigratorEngine {
                 $size = max(1.0, Storage::filesize($source));
                 self::setProgress($job, __('Encrypting', 'slice-backup'), (float) $state['offset'] / $size, size_format((float) $state['offset'], 1) . ' / ' . size_format($size, 1));
                 if ($done) {
-                    wp_delete_file($source);
-                    $job->data['file'] = $target;
+                    $job->data['file'] = $target; // The unencrypted file goes in "store", once this is saved.
                 }
                 return $done;
 
@@ -1510,11 +1576,15 @@ class MigratorEngine {
                     throw new \RuntimeException(esc_html__('The finished bundle has an unexpected name or location, so it was not saved.', 'slice-backup'));
                 }
                 $final = Storage::dir() . '/' . $storeName;
-                if (!@rename((string) $job->data['file'], $final)) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.rename_rename
+                // Already there when the request was stopped right after the move.
+                if (!(!is_file($storeFrom) && is_file($final)) && !@rename((string) $job->data['file'], $final)) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.rename_rename
                     throw new \RuntimeException(esc_html__('Could not move the finished bundle into the backup folder.', 'slice-backup'));
                 }
                 $job->data['file'] = $final;
                 if (!empty($job->options['encrypt'])) {
+                    if (is_file((string) $job->data['zip'])) {
+                        wp_delete_file((string) $job->data['zip']);
+                    }
                     Storage::rememberEncrypted($storeName); // So a plain file under this name can be told from the real one later.
                 }
                 self::setProgress($job, __('Saved', 'slice-backup'), 1.0);
@@ -1694,7 +1764,7 @@ class MigratorEngine {
 
             case 'extract':
                 $inspector = new CompatibilityInspector();
-                $done      = $inspector->extractStep((string) $job->data['zip'], (string) $job->data['extract'], $state, $deadline, !empty($job->options['allowDamaged']));
+                $done      = $inspector->extractStep((string) $job->data['zip'], (string) $job->data['extract'], $state, $deadline, !empty($job->options['allowDamaged']), (array) $job->options['want']);
                 $total     = max(1, (int) ($state['total'] ?? 1));
                 self::setProgress(
                     $job,
@@ -1728,14 +1798,19 @@ class MigratorEngine {
                     }
                     $manifest     = is_file($manifestFile) ? json_decode((string) file_get_contents($manifestFile), true) : null; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
                     $job->data['manifest'] = is_array($manifest) ? $manifest : array();
-                    if ((string) $job->data['zip'] !== Storage::dir() . '/' . $job->options['filename']) {
-                        wp_delete_file((string) $job->data['zip']);
-                    }
                 }
                 return $done;
 
             case 'inspect':
+                // The decrypted copy goes here, not in the step before: stopped there, it is still needed.
+                if ((string) $job->data['zip'] !== Storage::dir() . '/' . $job->options['filename'] && is_file((string) $job->data['zip'])) {
+                    wp_delete_file((string) $job->data['zip']);
+                }
                 $want = (array) $job->options['want'];
+                if (!empty($want['wp_core']) && is_dir($job->data['extract'] . '/core')) {
+                    // Checked in the unpacked files too: the manifest of a bundle is not proof of what is in it.
+                    self::refuseOtherCoreVersion(self::coreVersionIn($job->data['extract'] . '/core'));
+                }
                 $job->data['report'] = (new CompatibilityInspector())->inspectCompatibility(
                     (string) $job->data['extract'],
                     (array) $job->data['manifest'],
@@ -1747,11 +1822,20 @@ class MigratorEngine {
             case 'import':
                 // The dump is utf8mb4; this site's own connection may not be.
                 return DbUtil::withUtf8mb4(static function () use ($job, &$state, $deadline): bool {
-                    return self::importStep($job, $state, $deadline);
+                    $import = static function () use ($job, &$state, $deadline): bool {
+                        return self::importStep($job, $state, $deadline);
+                    };
+                    $file = $job->data['extract'] . '/database.sql';
+                    $head = is_file($file) ? (string) file_get_contents($file, false, null, 0, 300) : ''; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reads the header of an unpacked file.
+                    // Backups of earlier versions hold local times and are imported as before.
+                    return strpos($head, ChunkedDatabaseDumper::UTC_MARK) !== false ? DbUtil::inUtc($import) : $import();
                 });
 
             case 'replace':
-                return self::replaceStep($job, $state, $deadline);
+                // In UTC: a time written back in a zone with summer time could become another hour.
+                return DbUtil::inUtc(static function () use ($job, &$state, $deadline): bool {
+                    return self::replaceStep($job, $state, $deadline);
+                });
 
             case 'files':
                 return self::filesStep($job, $state, $deadline);
@@ -1988,6 +2072,9 @@ class MigratorEngine {
                     }
                 }
             }
+            if (preg_match('/^UPDATE `[^`]+` SET `[^`]+` = CONCAT\(/', $sql) === 1 && DbUtil::valueWasLost()) {
+                throw new \RuntimeException(esc_html__('A value in this backup is larger than this database server accepts (max_allowed_packet), so it would be emptied. Nothing on the live site was changed. Ask your host to raise max_allowed_packet, then restore again.', 'slice-backup'));
+            }
             $state['statements']++;
             $ran++;
             unset($sql);
@@ -2087,7 +2174,10 @@ class MigratorEngine {
      */
     private static function checkpoint(Job $job, string $step, array $state): void {
         $job->state[$step] = $state;
-        $job->save();
+        if (!$job->save()) {
+            // Going on without a saved position would repeat work from an old one after a stop.
+            throw new \RuntimeException(esc_html__('The progress of this job could not be saved. The disk may be full.', 'slice-backup'));
+        }
         self::moveInflight($job);
     }
 
@@ -2142,6 +2232,18 @@ class MigratorEngine {
         $stats         = $state['stats'];
         $stats['from'] = (string) ($job->data['urlFrom'] ?? '');
         $stats['to']   = (string) ($job->data['urlTo'] ?? '');
+
+        if (!empty($stats['errorTables'])) {
+            $warning         = sprintf(
+                /* translators: %s: comma-separated table names. */
+                __('The address could not be changed everywhere, so the old one is still in some rows of these tables: %s', 'slice-backup'),
+                implode(', ', array_map(static function (string $table) use ($stagePrefix, $job): string {
+                    return (string) $job->data['targetPrefix'] . substr($table, strlen($stagePrefix));
+                }, array_slice(array_keys($stats['errorTables']), 0, 10)))
+            );
+            $job->warnings[] = $warning;
+            RestoreLog::add($job, RestoreLog::WARNING, $warning);
+        }
 
         if (is_multisite()) {
             $manifest  = (array) $job->data['manifest'];
@@ -2215,7 +2317,7 @@ class MigratorEngine {
         $want    = (array) $job->options['want'];
         $extract = (string) $job->data['extract'];
 
-        if (empty($state)) {
+        if (empty($state['ready'])) {
             $uploads = wp_upload_dir(null, false);
             $targets = array(
                 'uploads'    => array('uploads', (string) $uploads['basedir']),
@@ -2233,39 +2335,32 @@ class MigratorEngine {
             foreach ($targets as $key => $target) {
                 $source = $extract . '/' . $target[0];
                 if (!empty($want[$key]) && is_dir($source)) {
-                    $queue[] = array('src' => $source, 'dst' => rtrim(wp_normalize_path($target[1]), '/'), 'key' => $key, 'top' => true, 'i' => 0);
+                    $queue[] = array('src' => $source, 'dst' => rtrim(wp_normalize_path($target[1]), '/'), 'key' => $key, 'top' => true);
                 }
             }
-            $state = array('queue' => $queue, 'stats' => array(), 'done' => 0);
+            $state = array('queue' => $queue, 'stats' => array(), 'done' => 0, 'ready' => true);
             // Leftovers of an earlier, interrupted restore.
             foreach (self::stagingRoots() as $root) {
                 RestoreRollback::purgeStagingDirs($root);
             }
 
-            if (!empty($want['root_files']) && is_dir($extract . '/root')) {
-                $notes = (array) $job->data['summary']['notes'];
-                $state['stats']['root_files'] = self::restoreRootFiles($extract . '/root', ABSPATH, $notes);
-                $job->data['summary']['notes'] = $notes;
-                foreach ((array) $state['stats']['root_files']['failedFiles'] as $failedFile) {
-                    RestoreLog::add(
-                        $job,
-                        RestoreLog::WARNING,
-                        sprintf('%s could not be written to the WordPress folder.', (string) $failedFile),
-                        array('file' => (string) $failedFile),
-                        __('Your host may control this file. Copy it from the backup by hand if you need it.', 'slice-backup')
-                    );
-                }
-                unset($state['stats']['root_files']['failedFiles']); // Only the counts go into the report.
-            }
+
+            // Saved before anything is moved: starting over would empty the staging folders, and what
+            // was moved there is no longer among the unpacked files.
+            self::checkpoint($job, 'files', $state);
         }
 
         $self   = basename(untrailingslashit(SLICE_BACKUP_PATH));
-        $copies = 0;
+        $copies   = 0;
+        $lastSave = microtime(true);
         while (!empty($state['queue']) && ($copies === 0 || microtime(true) < $deadline)) {
             $item    = $state['queue'][0];
             $key     = (string) $item['key'];
             $entries = @scandir((string) $item['src']); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
             $entries = is_array($entries) ? array_values(array_diff($entries, array('.', '..'))) : array();
+            sort($entries, SORT_STRING);
+            // Where an earlier request stopped. By name, not by position: moved files are no longer listed.
+            $after = (string) ($item['after'] ?? '');
             if (!empty($item['top']) && in_array($key, array('plugins', 'themes'), true)) {
                 // The staging folder has to sit inside wp-content/plugins and wp-content/themes
                 // so the switch-over is a single rename, and its random name is kept in the job so
@@ -2291,13 +2386,22 @@ class MigratorEngine {
             }
 
             $count = count($entries);
-            for ($i = (int) $item['i']; $i < $count; $i++) {
+            for ($i = 0; $i < $count; $i++) {
+                $name = $entries[$i];
+                if ($after !== '' && strcmp($name, $after) <= 0) {
+                    continue;
+                }
                 if ($copies > 0 && (microtime(true) >= $deadline || ($copies % 50 === 0 && $job->cancelRequested()))) {
-                    $state['queue'][0]['i'] = $i;
                     break 2;
                 }
                 $copies++;
-                $name = $entries[$i];
+                $state['queue'][0]['after'] = $name;
+                if (microtime(true) - $lastSave >= 2.0) {
+                    $state['queue'][0]['after'] = $i > 0 ? $entries[$i - 1] : $after; // This one is not done yet.
+                    self::checkpoint($job, 'files', $state);
+                    $state['queue'][0]['after'] = $name;
+                    $lastSave = microtime(true);
+                }
                 // Never overwrite this plugin while it is running.
                 if (!empty($item['top']) && $key === 'plugins' && strcasecmp($name, $self) === 0) { // Case-insensitive: on Windows and macOS "Slice-Backup" is the same folder.
                     continue;
@@ -2351,8 +2455,8 @@ class MigratorEngine {
                     continue;
                 }
                 if (is_dir($src)) {
-                    $state['queue'][] = array('src' => $src, 'dst' => $dst, 'key' => $key, 'top' => false, 'i' => 0);
-                } elseif (@copy($src, $dst)) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+                    $state['queue'][] = array('src' => $src, 'dst' => $dst, 'key' => $key, 'top' => false);
+                } elseif (self::place($src, $dst)) {
                     $state['stats'][$key]['copied']++;
                     $state['done']++;
                 } else {
@@ -2378,9 +2482,27 @@ class MigratorEngine {
             return false;
         }
         $job->data['summary']['files'] = $state['stats'];
+        // Plugins and themes are still waiting in staging: an incomplete one must not be switched in.
+        $broken = 0;
+        foreach (array('plugins', 'themes', 'mu_plugins') as $component) {
+            $broken += (int) ($state['stats'][$component]['failed'] ?? 0);
+        }
+        if ($broken > 0) {
+            throw new \RuntimeException(esc_html(sprintf(
+                /* translators: %d: number of files. */
+                __('%d plugin or theme files could not be copied, so the restore stopped before switching over. The database, plugins and themes are unchanged; media and other files already copied stay. Check free disk space and folder permissions, then restore again.', 'slice-backup'),
+                $broken
+            )));
+        }
         foreach ((array) $state['stats'] as $component => $stats) {
             RestoreLog::add($job, RestoreLog::INFO, sprintf('Files of "%s": %d copied, %d failed%s.', $component, (int) ($stats['copied'] ?? 0), (int) ($stats['failed'] ?? 0), in_array($component, array('plugins', 'themes', 'mu_plugins'), true) ? ' (staged; put in place at the switch-over)' : ''));
             if (!empty($stats['failed'])) {
+                $job->warnings[] = sprintf(
+                    /* translators: 1: number of files, 2: part of the site. */
+                    __('%1$d files of "%2$s" could not be copied.', 'slice-backup'),
+                    (int) $stats['failed'],
+                    $component
+                );
                 RestoreLog::add(
                     $job,
                     RestoreLog::WARNING,
@@ -2396,6 +2518,51 @@ class MigratorEngine {
             }
         }
         return true;
+    }
+
+    /** A file that replaces another keeps the other one's permissions (group write, for example). */
+    private static function keepMode(string $old, string $new): void {
+        $mode = is_file($old) ? @fileperms($old) : false; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+        if ($mode !== false) {
+            @chmod($new, $mode & 0777); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_chmod
+        }
+    }
+
+    /**
+     * Puts an unpacked file where it belongs: moved when it is on the same disk, which costs no
+     * writing, otherwise copied.
+     */
+    private static function place(string $source, string $target): bool {
+        $from = @stat(dirname($source)); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+        $to   = @stat(dirname($target)); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+        // Across disks rename() copies piece by piece, and a full disk would cut the target short.
+        self::keepMode($target, $source);
+        if ($from && $to && $from['dev'] === $to['dev'] && !is_link($target) && @rename($source, $target)) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.rename_rename
+            return true;
+        }
+        return self::copyWhole($source, $target);
+    }
+
+    /**
+     * Copies a file by way of a temporary name next to it, so a full disk never leaves a live file
+     * cut short.
+     */
+    private static function copyWhole(string $source, string $target): bool {
+        // Through a link, and in a folder that takes no new files, only writing into the file works.
+        if (is_link($target) || (is_file($target) && !is_writable(dirname($target)) && is_writable($target))) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable
+            return @copy($source, $target); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+        }
+        $part = dirname($target) . '/.slicebk-' . substr(md5(basename($target)), 0, 12) . '.tmp';
+        if (@copy($source, $part) && filesize($part) === filesize($source)) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+            self::keepMode($target, $part);
+            if (@rename($part, $target)) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.rename_rename
+                return true;
+            }
+        }
+        if (is_file($part)) {
+            wp_delete_file($part);
+        }
+        return false;
     }
 
     /**
@@ -2440,8 +2607,10 @@ class MigratorEngine {
                     if (!is_string($entry) || $entry === '.' || $entry === '..') {
                         continue;
                     }
-                    // The staging folder's own deny rules and index files stay behind with it.
-                    if (in_array($entry, Storage::PROTECTION_FILES, true)) {
+                    // The staging folder's own deny rules and index files stay behind with it, and so do
+                    // hidden files (.DS_Store, .gitignore): they are not plugins or themes, and an undo
+                    // record does not take them.
+                    if ($entry[0] === '.' || in_array($entry, Storage::PROTECTION_FILES, true)) {
                         continue;
                     }
                     $folders[] = array(
@@ -2504,15 +2673,32 @@ class MigratorEngine {
                 $live        = array_flip(DbUtil::tables($target));
                 $tables      = array();
                 $pairs       = array();
+                // Another site's tables in this database stay as they are, even if an older backup holds them.
+                $others      = array_flip(DbUtil::otherSitesTables(array_keys($live), $target));
+                $leftOut     = array();
                 foreach (!empty($job->data['dbStaged']) ? DbUtil::tables($stagePrefix) : array() as $staged) {
                     $rest  = substr($staged, strlen($stagePrefix));
                     $name  = $target . $rest;
+                    if (isset($others[$name])) {
+                        $leftOut[$staged] = $name;
+                        continue;
+                    }
                     $old   = isset($live[$name]) ? $oldPrefix . $rest : null;
                     if ($old !== null) {
                         $pairs[] = array($name, $old);
                     }
                     $pairs[]  = array($staged, $name);
                     $tables[] = array('live' => $name, 'old' => $old);
+                }
+                if ($leftOut !== array()) {
+                    RestoreRollback::dropTables(array_keys($leftOut));
+                    $warning         = sprintf(
+                        /* translators: %s: comma-separated table names. */
+                        __('Not restored, because these tables belong to another WordPress site in this database: %s', 'slice-backup'),
+                        implode(', ', array_slice(array_values($leftOut), 0, 20))
+                    );
+                    $job->warnings[] = $warning;
+                    RestoreLog::add($job, RestoreLog::WARNING, $warning);
                 }
                 $state['tables'] = $tables;
                 $state['pairs']  = $pairs;
@@ -2606,6 +2792,13 @@ class MigratorEngine {
                 'folders'    => $folders,
                 'constraints' => (array) ($state['constraints'] ?? array()),
             ));
+            // Read back: a record that cannot be used must not be announced as an undo.
+            if (RestoreRollback::load() === null) {
+                $warning         = __('This restore cannot be undone from the Restore tab: the record of the replaced database and folders could not be saved. Check the restored site now.', 'slice-backup');
+                $job->warnings[] = $warning;
+                RestoreLog::add($job, RestoreLog::WARNING, $warning, array('safetyCopyPrefix' => (string) ($state['oldPrefix'] ?? '')));
+                return;
+            }
             RestoreLog::add($job, RestoreLog::INFO, 'Safety copy recorded: "Undo this restore" on the Restore tab (or wp slice-backup rollback) puts the previous database, plugins and themes back.');
         }
     }
@@ -2824,6 +3017,7 @@ class MigratorEngine {
             array(
                 'hasDb'     => in_array('dump', $job->steps, true),
                 'dbShort'   => !empty($job->data['dbShort']),
+                'missed'    => !empty($job->data['missed']),
                 'encrypted' => $encrypted,
                 'skipped'   => (int) ($pre['skipped'] ?? 0),
                 'remote'    => $remote,
@@ -2842,6 +3036,7 @@ class MigratorEngine {
                     'block'          => Verifier::BLOCK,
                     'level'          => $result['level'],
                     'checks'         => $result['checks'],
+                    'missing'        => array_keys(array_filter(array('rows_missing' => !empty($job->data['dbShort']), 'files_missing' => !empty($job->data['missed'])))),
                     'verified_at'    => gmdate('c'),
                     'plugin_version' => SLICE_BACKUP_VERSION,
                 )
@@ -2856,6 +3051,9 @@ class MigratorEngine {
         }
         if (!empty($job->data['dbShort'])) {
             $messages[] = Verifier::describe('rows_missing');
+        }
+        if (!empty($job->data['missed'])) {
+            $messages[] = Verifier::describe('files_missing');
         }
         $job->data['verification'] = array(
             'level'    => $result['level'],
@@ -3079,6 +3277,7 @@ class MigratorEngine {
                     }
                 }
                 self::placeMuPlugins($job);
+                self::placeRootFiles($job);
                 RestoreGuard::remove($job);
                 // The restore replaced the database, so schedule the safety-copy clean-up in the new one.
                 RestoreRollback::scheduleCleanup();
@@ -3115,6 +3314,11 @@ class MigratorEngine {
             case 'download':
             case 'pull':
             case 'link_import':
+                // Already moved into place by a request that was stopped before it could finish.
+                if (!empty($job->data['final']) && is_file((string) $job->data['final']) && !is_file((string) $job->data['part'])) {
+                    $job->data['result'] = array('success' => true, 'bundleFile' => basename((string) $job->data['final']));
+                    break;
+                }
                 // Checked under the name it has in the cloud account, before it can get another one.
                 $replaced = $job->type === 'download' && Storage::wasEncrypted((string) $job->data['name']) && !Crypto::isEncryptedFile((string) $job->data['part']);
                 if ($job->type === 'pull' || $job->type === 'link_import' || !Storage::isOwnName((string) $job->data['name'])) {
@@ -3128,15 +3332,17 @@ class MigratorEngine {
                     wp_delete_file((string) $job->data['part']);
                     throw new \RuntimeException(esc_html(Storage::downgradeMessage()));
                 }
-                if ($job->type === 'download' && !Crypto::isEncryptedFile((string) $job->data['part'])) {
+                if (!Crypto::isEncryptedFile((string) $job->data['part'])) {
                     $zip = new \ZipArchive();
                     if ($zip->open((string) $job->data['part'], \ZipArchive::CHECKCONS) !== true) {
                         wp_delete_file((string) $job->data['part']);
-                        throw new \RuntimeException(esc_html__('The file in cloud storage is not a complete backup, so it was not kept. Try again, or use another backup.', 'slice-backup'));
+                        throw new \RuntimeException(esc_html__('The downloaded file is not a complete backup, so it was not kept. Try again, or use another backup.', 'slice-backup'));
                     }
                     $zip->close();
                 }
                 $final = Storage::dir() . '/' . $job->data['name'];
+                $job->data['final'] = $final; // Saved before the move, so a repeated request recognises it.
+                $job->save();
                 if (!@rename((string) $job->data['part'], $final)) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.rename_rename
                     throw new \RuntimeException(esc_html__('Could not save the downloaded bundle.', 'slice-backup'));
                 }
@@ -3219,6 +3425,12 @@ class MigratorEngine {
         $rows = $wpdb->get_results($wpdb->prepare('SELECT umeta_id, meta_key FROM %i WHERE meta_key LIKE %s', $usermeta, $wpdb->esc_like($from) . '%')); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- One-time rename after a restore.
         foreach ((array) $rows as $row) {
             if (preg_match('/^' . $quoted . '((?:\d+_)?' . $metaKeys . ')$/', (string) $row->meta_key, $m)) {
+                // The source may hold both (its prefix was this one once): the key WordPress used there wins.
+                // Names are compared without case by the database: with "WP_" to "wp_" the target is the row itself.
+                // Not when the target is renamed itself (wp_ to wp_2_ on a network).
+                if (strcasecmp($from, $to) !== 0 && preg_match('/^' . $quoted . '(?:\d+_)?' . $metaKeys . '$/i', $to . $m[1]) !== 1) {
+                    $wpdb->query($wpdb->prepare('DELETE t FROM %i t JOIN %i s ON s.user_id = t.user_id WHERE s.umeta_id = %d AND t.umeta_id <> s.umeta_id AND t.meta_key = %s', $usermeta, $usermeta, $row->umeta_id, $to . $m[1]));
+                }
                 $wpdb->update($usermeta, array('meta_key' => $to . $m[1]), array('umeta_id' => $row->umeta_id)); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
             }
         }
@@ -3227,10 +3439,67 @@ class MigratorEngine {
             $options = $wpdb->get_results($wpdb->prepare('SELECT option_id, option_name FROM %i WHERE option_name LIKE %s', $table, $wpdb->esc_like($from) . '%user_roles'));
             foreach ((array) $options as $option) {
                 if (preg_match('/^' . $quoted . '(\d+_)?user_roles$/', (string) $option->option_name, $m)) {
-                    $wpdb->update($table, array('option_name' => $to . ($m[1] ?? '') . 'user_roles'), array('option_id' => $option->option_id));
+                    $name = $to . ($m[1] ?? '') . 'user_roles';
+                    if (strcasecmp($from, $to) !== 0 && preg_match('/^' . $quoted . '(?:\d+_)?user_roles$/i', $name) !== 1) {
+                        $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE option_name = %s AND option_id <> %d', $table, $name, $option->option_id));
+                    }
+                    $wpdb->update($table, array('option_name' => $name), array('option_id' => $option->option_id));
                 }
             }
         }
+    }
+
+    /**
+     * A restore of plugins, themes, must-use plugins, core or root files puts code on the server, so
+     * it follows the same rules as installing it: not where the site forbids file changes
+     * (DISALLOW_FILE_MODS, or the "file_mod_allowed" filter), and not by a user who may not install
+     * plugins. WP-CLI is not limited by either, as with WordPress's own commands.
+     *
+     * @param array<string, bool> $want
+     * @throws \RuntimeException When a part with code may not be restored.
+     */
+    public static function refuseForbiddenCode(array $want): void {
+        if (defined('WP_CLI') && WP_CLI) {
+            return;
+        }
+        $code = array_intersect_key(Plugin::components(), array_filter(array_intersect_key($want, array_flip(array('plugins', 'themes', 'mu_plugins', 'wp_core', 'root_files')))));
+        if ($code === array() || (wp_is_file_mod_allowed('slice_backup_restore') && (!is_user_logged_in() || current_user_can('install_plugins')))) {
+            return;
+        }
+        throw new \RuntimeException(esc_html(sprintf(
+            /* translators: %s: parts of a restore, for example "Plugins, Themes". */
+            __('This site does not allow installing code from the browser, so these parts cannot be restored here: %s. Untick them to restore the rest, or restore them with WP-CLI.', 'slice-backup'),
+            implode(', ', array_column($code, 'label'))
+        )));
+    }
+
+    /**
+     * Core files are copied straight over the running site, so a browser, REST or cron restore only
+     * copies the version that is already installed.
+     *
+     * @throws \RuntimeException When the backup's WordPress version differs from this site's.
+     */
+    public static function refuseOtherCoreVersion(string $backupVersion): void {
+        if (defined('WP_CLI') && WP_CLI) {
+            return; // One process that has already loaded WordPress copies every file without a reload.
+        }
+        $current = (string) get_bloginfo('version');
+        if ($backupVersion === $current) {
+            return;
+        }
+        throw new \RuntimeException(esc_html(sprintf(
+            /* translators: 1: WordPress version of the backup, 2: WordPress version of this site. */
+            __('WordPress core was not restored and nothing was changed. The backup holds WordPress %1$s and this site runs %2$s: copying another version over a running site can stop it part-way. Untick "WordPress core" and restore the rest, update or downgrade this site to %1$s first, or run the restore with WP-CLI.', 'slice-backup'),
+            $backupVersion !== '' ? $backupVersion : __('of an unknown version', 'slice-backup'),
+            $current
+        )));
+    }
+
+    /** The WordPress version of the core files in $dir, or '' when it cannot be read. */
+    private static function coreVersionIn(string $dir): string {
+        $file = $dir . '/' . WPINC . '/version.php';
+        $text = is_file($file) ? (string) file_get_contents($file, false, null, 0, 20000) : ''; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reads an unpacked file; it is never run.
+        return preg_match('/^\s*\$wp_version\s*=\s*\'([0-9A-Za-z.\-]{1,40})\'\s*;/m', $text, $m) === 1 ? $m[1] : '';
     }
 
     /**
@@ -3252,7 +3521,7 @@ class MigratorEngine {
      * @param string[] $notes
      * @return array{copied: int, failed: int}
      */
-    private static function restoreRootFiles(string $sourceDir, string $targetDir, array &$notes): array {
+    private static function restoreRootFiles(string $sourceDir, string $targetDir, array &$notes, string $keepIn = ''): array {
         $copied      = 0;
         $failed      = 0;
         $failedFiles = array();
@@ -3276,7 +3545,20 @@ class MigratorEngine {
                 );
                 continue;
             }
-            if (@copy($sourceDir . '/' . $file, trailingslashit($targetDir) . $file)) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+            $target = trailingslashit($targetDir) . $file;
+            // Kept once: if this step is repeated, the file there is already the restored one.
+            $kept = $keepIn . '/' . $file . '.bak';
+            if ($keepIn !== '' && !is_file($kept) && is_file($target) && md5_file($target) !== md5_file($sourceDir . '/' . $file)
+                && !(wp_mkdir_p($keepIn) && self::copyWhole($target, $kept))
+            ) {
+                // Without a copy of this site's file it is not replaced.
+                $failed++;
+                if (count($failedFiles) < 20) {
+                    $failedFiles[] = $file;
+                }
+                continue;
+            }
+            if (self::copyWhole($sourceDir . '/' . $file, $target)) {
                 $copied++;
             } else {
                 $failed++;
@@ -3286,6 +3568,39 @@ class MigratorEngine {
             }
         }
         return array('copied' => $copied, 'failed' => $failed, 'failedFiles' => $failedFiles);
+    }
+
+    /**
+     * Root files such as .htaccess go in last: a rule this server rejects then cannot stop the restore
+     * part-way. The files they replace are kept for seven days.
+     */
+    private static function placeRootFiles(Job $job): void {
+        $source = (string) $job->data['extract'] . '/root';
+        if (empty($job->options['want']['root_files']) || !is_dir($source)) {
+            return;
+        }
+        $keepIn = Storage::dir() . '/rootfiles-' . $job->id;
+        $notes  = (array) $job->data['summary']['notes'];
+        $stats  = self::restoreRootFiles($source, ABSPATH, $notes, $keepIn);
+        foreach ((array) $stats['failedFiles'] as $failedFile) {
+            RestoreLog::add(
+                $job,
+                RestoreLog::WARNING,
+                sprintf('%s could not be written to the WordPress folder.', (string) $failedFile),
+                array('file' => (string) $failedFile),
+                __('Your host may control this file. Copy it from the backup by hand if you need it.', 'slice-backup')
+            );
+        }
+        if (is_dir($keepIn)) {
+            $notes[] = sprintf(
+                /* translators: %s: folder name. */
+                __('The WordPress folder files that were replaced are kept for seven days in the backup folder, in %s.', 'slice-backup'),
+                basename($keepIn)
+            );
+        }
+        unset($stats['failedFiles']); // Only the counts go into the report.
+        $job->data['summary']['files']['root_files'] = $stats;
+        $job->data['summary']['notes']               = $notes;
     }
 
     /* Synchronous wrappers (WP-CLI / REST) ---------------------------- */

@@ -99,7 +99,7 @@ class CompatibilityInspector {
      * @param array<string, mixed> $state
      * @throws \RuntimeException On unsafe or damaged archives and on disk errors.
      */
-    public function extractStep(string $zipPath, string $targetDir, array &$state, float $deadline, bool $allowDamaged = false): bool {
+    public function extractStep(string $zipPath, string $targetDir, array &$state, float $deadline, bool $allowDamaged = false, ?array $want = null): bool {
         $zip  = new \ZipArchive();
         $code = $zip->open($zipPath);
         if ($code !== true) {
@@ -133,7 +133,7 @@ class CompatibilityInspector {
                         );
                     }
                     $stat      = $zip->statIndex($i);
-                    $declared += is_array($stat) ? (float) $stat['size'] : 0.0;
+                    $declared += is_array($stat) && self::isWanted($name, $want) ? (float) $stat['size'] : 0.0;
                 }
                 self::assertRoomToUnpack($declared, $targetDir);
                 $state = array('validated' => true, 'index' => 0, 'total' => $count, 'skipped' => array(), 'damaged' => array());
@@ -151,6 +151,9 @@ class CompatibilityInspector {
                     continue;
                 }
                 $path = SecuritySanitizer::assertPathInJail($name, $targetDir);
+                if (!self::isWanted($name, $want)) {
+                    continue; // A part that is not being restored.
+                }
                 if (substr($name, -1) === '/') {
                     wp_mkdir_p($path);
                     continue;
@@ -207,6 +210,29 @@ class CompatibilityInspector {
         }
 
         return (int) $state['index'] >= $count;
+    }
+
+    /** Top-level names in a bundle and the part of a restore each belongs to. */
+    private const PARTS = array(
+        'database.sql' => 'db',
+        'uploads'      => 'uploads',
+        'plugins'      => 'plugins',
+        'themes'       => 'themes',
+        'mu-plugins'   => 'mu_plugins',
+        'languages'    => 'languages',
+        'root'         => 'root_files',
+        'core'         => 'wp_core',
+    );
+
+    /**
+     * Whether an entry belongs to a part being restored. Anything else (the details file, the
+     * address list) is always unpacked.
+     *
+     * @param array<string, mixed>|null $want Part => bool, or null for everything.
+     */
+    public static function isWanted(string $name, ?array $want): bool {
+        $top = explode('/', str_replace('\\', '/', $name), 2)[0];
+        return $want === null || !isset(self::PARTS[$top]) || !empty($want[self::PARTS[$top]]);
     }
 
     /**

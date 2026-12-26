@@ -23,6 +23,10 @@ final class Job {
     /** A running job not touched for this long is considered stalled (it can be resumed or cancelled). */
     public const STALL_SECONDS = 600;
 
+    /** How a string that is not UTF-8 is marked in the state file (see encode()). */
+    private const HEX       = 'slicebk:hex';
+    private const HEX_PAIRS = 'slicebk:hex-pairs';
+
     /** @var string */
     public $id = '';
     /** @var string export|restore|upload|download */
@@ -45,6 +49,8 @@ final class Job {
     public $error = '';
     /** @var string Random secret that authorizes ticks (also after the user table is replaced). */
     public $token = '';
+    /** @var string Random value the token is made from, when the token itself is not stored (see newToken()). */
+    public $seed = '';
     /** @var string manual|schedule|cli|rest */
     public $origin = 'manual';
     /** @var int */
@@ -107,7 +113,7 @@ final class Job {
         $job->steps   = array_values($steps);
         $job->options = $options;
         $job->origin  = $origin;
-        $job->token   = wp_generate_password(40, false);
+        $job->newToken();
         $job->created = time();
         // Saved now: a restore replaces siteurl, and background ticks must keep reaching this server.
         $job->options['_ajaxUrl'] = admin_url('admin-ajax.php');
@@ -131,6 +137,28 @@ final class Job {
             throw $e;
         }
         return $job;
+    }
+
+    /**
+     * Sets the job's token. Where wp-config.php holds real security keys, the token is made from
+     * them and a random value, and only that value is stored: someone who can read the state file
+     * (a web server that ignores .htaccess) does not get control of the job. Without such keys the
+     * salt lives in the database, which a restore replaces, so the token has to be stored.
+     */
+    private function newToken(): void {
+        $key  = defined('AUTH_KEY') ? (string) AUTH_KEY : '';
+        $salt = defined('AUTH_SALT') ? (string) AUTH_SALT : '';
+        // WordPress ignores keys that are placeholders or repeated, and uses ones from the database.
+        if (strlen($key) < 32 || strlen($salt) < 32 || wp_salt('auth') !== $key . $salt) {
+            $this->token = wp_generate_password(40, false);
+            return;
+        }
+        $this->seed  = wp_generate_password(40, false);
+        $this->token = self::deriveToken($this->id, $this->seed);
+    }
+
+    private static function deriveToken(string $id, string $seed): string {
+        return substr(hash_hmac('sha256', 'slicebk-job|' . $id . '|' . $seed, wp_salt('auth')), 0, 40);
     }
 
     /**
@@ -187,10 +215,32 @@ final class Job {
             return null; // Another request is writing its job's id at this moment.
         }
         $job = $id !== '' ? self::load($id) : null;
+        if ($job === null && $id !== '') {
+            $busy = self::unreadable($id);
+            if ($busy !== null) {
+                return $busy;
+            }
+        }
         if ($job === null || $job->status !== 'running') {
             wp_delete_file($pointer);
             return null;
         }
+        return $job;
+    }
+
+    /**
+     * A job whose state this user may not read (WP-CLI running as another user) is still running as
+     * far as this request knows. A stand-in keeps a second job from starting; after a day without a
+     * write it is taken for dead.
+     */
+    private static function unreadable(string $id): ?self {
+        $file = preg_match('/^[0-9]{8}-[0-9]{6}-[a-z0-9]{8}$/', $id) === 1 ? self::root() . '/' . $id . '/state.json' : '';
+        if ($file === '' || !is_file($file) || is_readable($file) || time() - (int) filemtime($file) > DAY_IN_SECONDS) {
+            return null;
+        }
+        $job          = new self();
+        $job->id      = $id;
+        $job->updated = (int) filemtime($file);
         return $job;
     }
 
@@ -199,12 +249,16 @@ final class Job {
             return null;
         }
         $file = self::root() . '/' . $id . '/state.json';
-        if (!is_file($file)) {
+        if (!is_file($file) || !is_readable($file)) {
             return null;
         }
-        $raw = json_decode((string) file_get_contents($file), true); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+        $json = (string) file_get_contents($file); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+        $raw  = json_decode($json, true);
         if (!is_array($raw)) {
             return null;
+        }
+        if (strpos($json, '"slicebk:hex') !== false) {
+            $raw = self::unwrapBytes($raw);
         }
         // The file must describe the job whose folder it is in: the work folder is built from this
         // id, so a state file that names another id (or a path) is refused.
@@ -217,6 +271,9 @@ final class Job {
                 $job->$key = $raw[$key];
             }
         }
+        if (is_string($job->seed) && $job->seed !== '') {
+            $job->token = self::deriveToken($job->id, $job->seed);
+        }
         // The shape the engine relies on; anything else is not a job this plugin wrote.
         if (!is_string($job->token) || !is_string($job->type) || !is_string($job->status) || !is_int($job->stepIndex)
             || !is_array($job->steps) || !is_array($job->options) || !is_array($job->state) || !is_array($job->data)
@@ -227,25 +284,101 @@ final class Job {
     }
 
     /**
+     * JSON that keeps every byte. A binary row key (where a backup or an address change stopped in a
+     * table) is not valid UTF-8, and wp_json_encode() would silently change it: such strings are
+     * written as hex, and load() turns them back.
+     *
+     * @param mixed $data
+     * @return string|false
+     */
+    public static function encode($data) {
+        $json = json_encode($data); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- wp_json_encode() rewrites bytes that are not UTF-8, which must not happen here.
+        if ($json === false && json_last_error() === JSON_ERROR_UTF8) {
+            $json = json_encode(self::wrapBytes($data)); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode
+        }
+        return $json;
+    }
+
+    /**
+     * @param mixed $value
+     * @return mixed
+     */
+    private static function wrapBytes($value) {
+        if (is_string($value)) {
+            return preg_match('//u', $value) === 1 ? $value : array(self::HEX => bin2hex($value));
+        }
+        if (!is_array($value)) {
+            return $value;
+        }
+        $out   = array();
+        $pairs = false;
+        foreach ($value as $key => $item) {
+            $pairs     = $pairs || (is_string($key) && preg_match('//u', $key) !== 1);
+            $out[$key] = self::wrapBytes($item);
+        }
+        if (!$pairs) {
+            return $out;
+        }
+        $list = array(); // A key that is not UTF-8 (a file or folder name) cannot be a JSON key.
+        foreach ($out as $key => $item) {
+            $list[] = array(self::wrapBytes(is_int($key) ? $key : (string) $key), $item);
+        }
+        return array(self::HEX_PAIRS => $list);
+    }
+
+    /**
+     * @param mixed $value
+     * @return mixed
+     */
+    private static function unwrapBytes($value) {
+        if (!is_array($value)) {
+            return $value;
+        }
+        if (count($value) === 1 && isset($value[self::HEX]) && is_string($value[self::HEX]) && preg_match('/^(?:[a-f0-9]{2})+$/D', $value[self::HEX]) === 1) {
+            return (string) hex2bin($value[self::HEX]);
+        }
+        $out = array();
+        if (count($value) === 1 && isset($value[self::HEX_PAIRS]) && is_array($value[self::HEX_PAIRS])) {
+            foreach ($value[self::HEX_PAIRS] as $pair) {
+                if (is_array($pair) && array_key_exists(0, $pair) && array_key_exists(1, $pair)) {
+                    $key = self::unwrapBytes($pair[0]);
+                    if (is_string($key) || is_int($key)) {
+                        $out[$key] = self::unwrapBytes($pair[1]);
+                    }
+                }
+            }
+            return $out;
+        }
+        foreach ($value as $key => $item) {
+            $out[$key] = self::unwrapBytes($item);
+        }
+        return $out;
+    }
+
+    /**
      * Writes the state atomically (temp file + rename). A failed write (full disk)
      * keeps the previous state file instead of replacing it with a broken one.
      */
-    public function save(): void {
+    public function save(): bool {
         $this->updated = time();
         $file          = $this->workDir() . '/state.json';
         $tmp           = $file . '.tmp';
-        $json          = wp_json_encode(get_object_vars($this));
+        $vars          = get_object_vars($this);
+        if ($this->seed !== '') {
+            unset($vars['token']); // Never written: see newToken().
+        }
+        $json          = self::encode($vars);
         if (!is_string($json) || $json === '') {
-            return; // The state cannot be encoded (a damaged value): keep the last good file, do not replace it with an empty one.
+            return false; // The state cannot be encoded (a damaged value): keep the last good file, do not replace it with an empty one.
         }
         $written = file_put_contents($tmp, $json); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
         if ($written === strlen($json)) {
             // The state holds the job's token and sealed secrets: readable by this server's user only.
             Storage::filesystem()->chmod($tmp, 0600);
-            @rename($tmp, $file); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.rename_rename
-        } else {
-            wp_delete_file($tmp);
+            return (bool) @rename($tmp, $file); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.rename_rename
         }
+        wp_delete_file($tmp);
+        return false;
     }
 
     /**

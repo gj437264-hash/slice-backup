@@ -1,5 +1,34 @@
 Slice Backup changelog
 
+= 2.4.1 =
+Data-safety release: problems found by testing how 2.4.0 fails.
+* Fixed: two sites using the same `SLICE_BACKUP_DIR` folder could take over each other's folder, and one could then continue the other's restore. Each site now keeps its own folder there, and uninstalling removes only this site's. A copy of a site with the same security keys that is given the original's address, and has no folder of its own yet, is treated as that site. If a site shared a folder before, check which backups it lists.
+* Fixed: backups could lose or repeat rows, or never finish, for a table with a binary primary key that did not fit into one step. An address change could replace rows of such a table twice. Make a new backup if a plugin on your site uses such tables.
+* Fixed: restoring WordPress core from another version could stop the site part-way. A restore from the browser now refuses WordPress core of a different version before anything changes; WP-CLI can still restore it.
+* Fixed: a hidden file such as `.DS_Store` in the plugins or themes folder removed "Undo this restore" without saying so. Such files are now left where they are, undo records that 2.4.0 saved with one work again, and the restore says so if an undo record cannot be saved.
+* Fixed: the Home tab could count a backup of another site, or one without the database, as this site's newest backup.
+* Fixed: automatic clean-up could delete the only full backup after several media-only or database-only backups. Backups without the database are now counted on their own, and the newest complete backup is always kept.
+* Fixed: files and links that could not be read were left out of a backup without a word. The backup now names them and is marked "Verified (partial)", also when checked again.
+* Fixed: another WordPress in the same database with a longer table prefix (`wp_shop_` next to `wp_`) was backed up and overwritten by a restore. Its tables are now left out and named.
+* Fixed: a restore could report success although plugin or theme files had not been copied; it now stops before switching over. A failed copy no longer cuts an existing file short.
+* Fixed: PHP stopped during "Undo this restore" lost the original plugins and themes; press Undo again to finish it.
+* Fixed: after a database time-out a restore could say nothing had changed when it had.
+* Fixed: a page view could unregister a WP-CLI job running as another system user.
+* Fixed: a value larger than the database server accepts could be emptied without an error, during the import or the address change. The restore now stops before the switch-over.
+* Fixed: an address change to an address that contains the old one could be applied twice after PHP was stopped.
+* Fixed: deleting a restore's safety copy could delete files outside the site through a link.
+* Changed: where file changes are not allowed (`DISALLOW_FILE_MODS`), or for users who may not install plugins, a restore from the browser no longer installs plugins, themes, must-use plugins, core or root files. WP-CLI still can.
+* The restore confirmation now says that an earlier safety copy is deleted.
+* A job's token is no longer written to disk when `wp-config.php` has security keys, and an unexpected answer to the web access test is no longer read as "protected".
+* Faster: large backups are written with far fewer passes over the archive, a restore moves the unpacked files into place instead of copying them, and only the parts being restored are unpacked.
+* Fixed, restores: `.htaccess` and other root files go in last, with the replaced ones kept for seven days; a restore cancelled after the switch-over still expires its safety copy; repeated steps after a server stop no longer fail; a decrypted copy is not left behind.
+* Fixed, backups: a file deleted during the backup no longer fails it; a full disk is noticed when progress cannot be saved; only this site's recovery points are cleaned up; `--no-verify` works.
+* Fixed, database: `TIMESTAMP` values no longer shift between time zones (new backups); changing `example.com` leaves `example.com.au` alone and reaches addresses escaped twice; failed address updates name their tables; read errors in very large rows stop the backup; role keys after a prefix change.
+* Fixed, storage and transfers: retries work on translated sites and for Dropbox; a lost answer no longer reports a stored S3 file as failed; a failed multipart upload is cancelled; a transfer that stops moving is ended; fetched files are checked; the S3 address check covers the bucket host.
+* Changed: redirects for moved pages are created switched off, so you can look before they go live; rebuilding the list switches it off again. Old-server rules work for a site in a folder, and the redirect list uses each network site's address.
+* If several sites shared one `SLICE_BACKUP_DIR` before this version and a site lists no backups after the update, its files are in another subfolder of `slice-backup-temp` there: move them into the folder the System tab shows.
+* Faster uploads from the browser: on a quick connection the pieces grow from 8 MB to up to 32 MB, so a large backup needs far fewer requests. A rejected or timed-out piece goes back to the smaller size.
+
 = 2.4.0 =
 Security release: storage endpoints, SFTP, the webhook and encrypted backups.
 * Fixed: a damaged backup file could be restored over the site and reported as successful. Every file is now compared with the size and checksum stored in the backup while it is unpacked. A damaged file stops the restore before anything on the live site is changed, unless you tick "Restore even if the backup looks damaged" (WP-CLI: `--allow-damaged`); the damaged files are then named in the report.

@@ -59,7 +59,13 @@ final class Health {
                 break;
             }
         }
-        $newest = self::newestBundle();
+        $noted = array(); // Whether each backup in the history holds the database.
+        foreach ($runs as $run) {
+            if (!empty($run['ok']) && (string) ($run['bundle'] ?? '') !== '' && isset($run['db'])) {
+                $noted[(string) $run['bundle']] = !empty($run['db']);
+            }
+        }
+        $newest = self::newestBundle($noted);
         if ($newest['time'] > $lastSuccess) { // Backups made before the history existed, or added from elsewhere.
             $lastSuccess = $newest['time'];
             $lastBundle  = $newest['name'];
@@ -139,9 +145,10 @@ final class Health {
     /**
      * Modification time and name of the newest bundle in the backup folder (names only, no zip reads).
      *
+     * @param array<string, bool> $noted Backup name => whether it holds the database, from the history.
      * @return array{time: int, name: string}
      */
-    private static function newestBundle(): array {
+    private static function newestBundle(array $noted): array {
         $best = array('time' => 0, 'name' => '');
         try {
             $dir = Storage::dir();
@@ -152,10 +159,17 @@ final class Health {
             if (!is_string($file) || !Storage::isBundleName($file) || PreUpdate::isRecoveryPoint($file) || !is_file($dir . '/' . $file)) {
                 continue;
             }
-            if (!Storage::isOwnName($file) || !self::holdsDatabase($file, null)) { // Uploaded from another site, or files only: this site cannot be brought back with it.
-            }
             $time = (int) filemtime($dir . '/' . $file);
-            if ($time > $best['time']) {
+            if ($time <= $best['time'] || !Storage::isOwnName($file)) { // Uploaded from another site: it cannot bring this one back.
+                continue;
+            }
+            $db = $noted[$file] ?? null;
+            if ($db === null && preg_match('/-custom-\d{8}-\d{6}-/', $file) === 1 && substr($file, -4) === '.zip') {
+                // A custom backup the history does not know: its manifest says what it holds.
+                $manifest = Storage::summarizeManifest(Storage::readManifest($dir . '/' . $file));
+                $db       = $manifest !== null && in_array('db', $manifest['components'], true);
+            }
+            if (self::holdsDatabase($file, $db)) { // Files only: the site cannot be brought back with it.
                 $best = array('time' => $time, 'name' => $file);
             }
         }

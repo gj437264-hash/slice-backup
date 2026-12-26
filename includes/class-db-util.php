@@ -49,7 +49,27 @@ final class DbUtil {
      */
     public static function tableExists(string $table): bool {
         global $wpdb;
-        return $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i', $table)) !== null && $wpdb->last_error === '';
+        $wpdb->get_var($wpdb->prepare('SELECT 1 FROM %i LIMIT 1', $table));
+        if ($wpdb->last_error === '') {
+            return true;
+        }
+        // A read that fails (a time limit on the host, say) does not prove the table is missing.
+        $found = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
+        return $found !== null || $wpdb->last_error !== '';
+    }
+
+    /**
+     * Whether the last statement lost a value: a result larger than the server's max_allowed_packet
+     * becomes NULL (or stays short) with only a warning.
+     */
+    public static function valueWasLost(): bool {
+        global $wpdb;
+        foreach ((array) $wpdb->get_results('SHOW WARNINGS', ARRAY_A) as $warning) {
+            if (is_array($warning) && (int) ($warning['Code'] ?? 0) === 1301) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -85,6 +105,76 @@ final class DbUtil {
 
         sort($tables);
         return $tables;
+    }
+
+    /**
+     * Tables that start with this site's prefix but belong to another WordPress in the same database
+     * (prefix "wp_shop_" next to "wp_"): a longer prefix that has its own options and posts tables.
+     * A prefix with a number also needs its own users table, so network sites are not taken for one.
+     *
+     * @param string[] $tables Tables that start with $base.
+     * @return string[]
+     */
+    public static function otherSitesTables(array $tables, string $base): array {
+        $have     = array_flip($tables);
+        $prefixes = array();
+        foreach ($tables as $table) {
+            if (preg_match('/^' . preg_quote($base, '/') . '(.+_)options$/sD', $table, $m) !== 1 || !isset($have[$base . $m[1] . 'posts'])) {
+                continue;
+            }
+            if (preg_match('/^\d+_$/D', $m[1]) === 1 && !isset($have[$base . $m[1] . 'users'])) {
+                continue;
+            }
+            $prefixes[] = $base . $m[1];
+        }
+        /** Filters the table prefixes of other sites, which are left out of backups and restores. */
+        $prefixes = (array) apply_filters('slice_backup_other_site_prefixes', $prefixes, $base);
+
+        return array_values(array_filter($tables, static function (string $table) use ($prefixes): bool {
+            foreach ($prefixes as $prefix) {
+                if (is_string($prefix) && $prefix !== '' && strpos($table, $prefix) === 0) {
+                    return true;
+                }
+            }
+            return false;
+        }));
+    }
+
+    /**
+     * Runs $work with the connection in UTC. TIMESTAMP values are shown and read in the session's
+     * time zone, so a dump made in one zone and imported in another would shift them.
+     *
+     * @return mixed What $work returns.
+     */
+    public static function inUtc(callable $work) {
+        global $wpdb;
+
+        $before = (string) $wpdb->get_var('SELECT @@session.time_zone');
+        $wpdb->query("SET time_zone = '+00:00'");
+        try {
+            return $work();
+        } finally {
+            if ($before !== '') {
+                $wpdb->query($wpdb->prepare('SET time_zone = %s', $before));
+            }
+        }
+    }
+
+    /**
+     * Columns the database sets to "now" by itself whenever their row changes.
+     *
+     * @return string[]
+     */
+    public static function selfUpdatingColumns(string $table): array {
+        global $wpdb;
+
+        $names = array();
+        foreach ((array) $wpdb->get_results($wpdb->prepare('SHOW COLUMNS FROM %i', $table)) as $row) {
+            if (isset($row->Field) && stripos((string) ($row->Extra ?? ''), 'on update') !== false) {
+                $names[] = (string) $row->Field;
+            }
+        }
+        return $names;
     }
 
     /**

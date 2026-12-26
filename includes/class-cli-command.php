@@ -66,8 +66,8 @@ final class CliCommand {
      * [--push-restore]
      * : With --push, restore the bundle on the other site (overwrites it).
      *
-     * [--no-verify]
-     * : Skip verifying the finished bundle (the "Verify backups" setting is used otherwise).
+     * [--[no-]verify]
+     * : Verify the finished bundle, or skip it (the "Verify backups" setting is used otherwise).
      *
      * ## EXAMPLES
      *
@@ -90,8 +90,8 @@ final class CliCommand {
             'push_key'                   => (string) ($assocArgs['push'] ?? ''),
             'push_restore'               => !empty($assocArgs['push-restore']),
         );
-        if (!empty($assocArgs['no-verify'])) {
-            $options['verify'] = false; // Otherwise the "Verify backups" setting decides.
+        if (isset($assocArgs['verify'])) {
+            $options['verify'] = (bool) $assocArgs['verify']; // Otherwise the "Verify backups" setting decides.
         }
 
         if (!empty($assocArgs['components'])) {

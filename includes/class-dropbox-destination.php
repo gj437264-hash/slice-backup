@@ -119,10 +119,15 @@ final class DropboxDestination implements Destination {
                 /* translators: %s: error message. */
                 __('Could not reach Dropbox: %s', 'slice-backup'),
                 $response->get_error_message()
-            )));
+            )), (int) Cloud::TRANSIENT);
         }
         $data = json_decode((string) wp_remote_retrieve_body($response), true);
-        if ((int) wp_remote_retrieve_response_code($response) !== 200 || !is_array($data)) {
+        $status = (int) wp_remote_retrieve_response_code($response);
+        if ($status === 429 || $status >= 500) {
+            /* translators: %s: error message. */
+            throw new \RuntimeException(esc_html(sprintf(__('Could not reach Dropbox: %s', 'slice-backup'), 'HTTP ' . $status)), (int) Cloud::TRANSIENT);
+        }
+        if ($status !== 200 || !is_array($data)) {
             $message = is_array($data) ? (string) ($data['error_description'] ?? $data['error'] ?? '') : '';
             throw new \RuntimeException(
                 esc_html(/* translators: %s: Dropbox error. */
@@ -145,6 +150,9 @@ final class DropboxDestination implements Destination {
         try {
             $data = self::tokenRequest(array('grant_type' => 'refresh_token', 'refresh_token' => $this->refreshToken, 'client_id' => $this->appKey));
         } catch (\Throwable $e) {
+            if ($e->getCode() === Cloud::TRANSIENT) {
+                throw $e; // The network or Dropbox itself, not the connection settings.
+            }
             throw new \RuntimeException(esc_html__('Dropbox access was revoked or expired. Reconnect Dropbox under Settings > Cloud storage.', 'slice-backup'));
         }
         $token = (string) $data['access_token'];
@@ -255,14 +263,17 @@ final class DropboxDestination implements Destination {
      * @return T
      */
     private function call(callable $call) {
-        try {
-            return $call($this->accessToken());
-        } catch (DropboxError $e) {
-            if ($e->status === 401) {
-                return $call($this->accessToken(true));
+        // A request that already took long is not repeated: PHP or a proxy would end it first.
+        return Cloud::withRetry(function () use ($call) {
+            try {
+                return $call($this->accessToken());
+            } catch (DropboxError $e) {
+                if ($e->status === 401) {
+                    return $call($this->accessToken(true));
+                }
+                throw $e;
             }
-            throw $e;
-        }
+        }, null, 20.0);
     }
 
     private function path(string $name): string {

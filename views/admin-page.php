@@ -1357,7 +1357,11 @@ $slice_backup_problems = array_filter(
                         sprintf(
                             /* translators: 1: status (done, skipped or failed), 2: what was updated, 3: time span, 4: reason. */
                             __('Latest: %1$s for %2$s, %3$s ago. %4$s', 'slice-backup'),
-                            (string) $slice_backup_last['status'],
+                            array(
+                                'done'    => __('done', 'slice-backup'),
+                                'skipped' => __('skipped', 'slice-backup'),
+                                'failed'  => __('failed', 'slice-backup'),
+                            )[(string) $slice_backup_last['status']] ?? (string) $slice_backup_last['status'],
                             (string) $slice_backup_last['target'],
                             human_time_diff((int) $slice_backup_last['time'], time()),
                             (string) $slice_backup_last['reason']
@@ -1427,7 +1431,7 @@ $slice_backup_problems = array_filter(
                     <input type="number" name="retention_count" min="0" max="100" step="1" value="<?php echo esc_attr((string) $view['settings']['retention_count']); ?>">
                     <span><?php esc_html_e('backups of this site', 'slice-backup'); ?></span>
                 </span>
-                <small class="slicebk-field__help"><?php esc_html_e('Applies to manual backups created on this site; older ones are deleted after each new backup. Scheduled backups follow the schedule\'s rotation, and backups uploaded from other sites are never deleted. 0 keeps everything.', 'slice-backup'); ?></small>
+                <small class="slicebk-field__help"><?php esc_html_e('Applies to manual backups created on this site; older ones are deleted after each new backup. Backups without the database are counted on their own, and the newest complete backup is always kept. Scheduled backups follow the schedule\'s rotation, and backups uploaded from other sites are never deleted. 0 keeps everything.', 'slice-backup'); ?></small>
             </label>
 
             <div class="slicebk-field">

@@ -112,6 +112,22 @@ final class SystemCheck {
                 $writable ? '' : __('The folder is not writable. Fix its permissions so bundles can be saved.', 'slice-backup')
             );
 
+            $others = Storage::otherSitesFolders();
+            if ($others > 0) {
+                $rows[] = self::row(
+                    'storage_shared',
+                    __('Shared backup location', 'slice-backup'),
+                    sprintf(
+                        /* translators: %d: number of folders. */
+                        _n('%d other backup folder, not used by this site', '%d other backup folders, not used by this site', $others, 'slice-backup'),
+                        $others
+                    ),
+                    // With no backup of its own, "other folder" may well be where this site's backups are.
+                    glob($dir . '/*.{zip,slicebk}', GLOB_BRACE) ? 'ok' : 'warn',
+                    __('They belong to other sites that use the same SLICE_BACKUP_DIR, or to this site from before it moved. Each site keeps its own folder and never opens another one.', 'slice-backup')
+                );
+            }
+
             $left = Storage::leftBehind();
             if (Storage::customParentIgnored()) {
                 $rows[] = self::row('storage_dir', __('SLICE_BACKUP_DIR', 'slice-backup'), __('Not used', 'slice-backup'), 'warn', __('The folder set in wp-config.php does not exist, is not a full path, or PHP may not open it, so backups are still kept in the uploads folder. Create the folder or correct the path.', 'slice-backup'));
@@ -257,6 +273,15 @@ final class SystemCheck {
                 __('Could not test', 'slice-backup'),
                 'warn',
                 __('The server could not make a request to itself. Check manually that files in the backup folder cannot be opened in a browser.', 'slice-backup')
+            );
+        } elseif (!in_array((int) wp_remote_retrieve_response_code($response), array(200, 401, 403, 404, 410), true)) {
+            // A redirect, a rate limit or a server error says nothing about whether the file is protected.
+            $row = self::row(
+                'probe',
+                $label,
+                __('Could not test', 'slice-backup'),
+                'warn',
+                __('The test request got an unexpected answer. Check manually that files in the backup folder cannot be opened in a browser.', 'slice-backup')
             );
         } elseif ((int) wp_remote_retrieve_response_code($response) === 200 && trim((string) wp_remote_retrieve_body($response)) === $token) {
             $row = self::row(

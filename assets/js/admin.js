@@ -1561,6 +1561,10 @@
 		var controller = new AbortController();
 		state.uploadController = controller;
 		var chunkSize = Number(cfg.chunkSize) || 2097152;
+		// Every piece costs a whole request, so pieces grow while they go through quickly. The first
+		// size is the safe one: any trouble with a larger piece goes back to it for good.
+		var safeSize = chunkSize;
+		var maxSize = Math.max(chunkSize, Number(cfg.maxChunkSize) || 0);
 		var uploadId = randomId();
 		var offset = 0;
 		var retries = 0;
@@ -1594,6 +1598,7 @@
 		function next() {
 			report();
 			var piece = file.slice(offset, offset + chunkSize);
+			var sentAt = Date.now();
 			return request('slice_backup_upload_chunk', {
 				upload_id: uploadId,
 				offset: offset,
@@ -1608,6 +1613,12 @@
 					return data.filename;
 				}
 				offset = Number(data.received) || offset + piece.size;
+				var took = (Date.now() - sentAt) / 1000;
+				if (took < 4 && chunkSize * 2 <= maxSize) {
+					chunkSize *= 2;
+				} else if (took > 20 && chunkSize > safeSize) {
+					chunkSize = Math.max(safeSize, Math.floor(chunkSize / 2));
+				}
 				return next();
 			}).catch(function (error) {
 				if (error && error.name === 'AbortError') {
@@ -1615,6 +1626,15 @@
 				}
 				if (error.status === 409 && error.data && error.data.expected !== undefined) {
 					offset = Number(error.data.expected);
+					return next();
+				}
+				if (piece.size > safeSize) {
+					chunkSize = maxSize = safeSize;
+					return next();
+				}
+				// A proxy in front of the server can allow less than PHP says.
+				if (error.status === 413 && piece.size > 524288) {
+					chunkSize = maxSize = safeSize = Math.floor(piece.size / 2);
 					return next();
 				}
 				if (retries < 5 && (!error.status || error.status >= 500)) {
@@ -1727,6 +1747,10 @@
 				/* translators: %s: list of parts, for example "Database, Plugins". */
 				message.push(sprintf(__('These parts can be undone for 7 days with “Undo this restore”: %s.', D), canUndo.join(', ')));
 			}
+			if (state.safetyCopy) {
+				/* translators: %s: date and time of the earlier restore. */
+				message.push(sprintf(__('The safety copy from the restore on %s is deleted when this restore switches over, so that restore can no longer be undone.', D), state.safetyCopy));
+			}
 			if (inPlace.length) {
 				/* translators: %s: list of parts, for example "Media library, Translations". */
 				message.push(sprintf(__('These parts are copied straight into place and cannot be undone: %s.', D), inPlace.join(', ')));
@@ -1808,6 +1832,7 @@
 	}
 
 	function setRollbackBanner(rollback) {
+		state.safetyCopy = rollback ? rollback.when : '';
 		var banner = $('#slicebk-rollback-banner');
 		if (!banner) {
 			return;

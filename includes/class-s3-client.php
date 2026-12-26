@@ -74,7 +74,7 @@ final class S3Client {
         if (is_wp_error($response)) {
             throw new \RuntimeException(
                 esc_html(/* translators: %s: error message. */
-                sprintf(__('Could not connect to the storage service: %s', 'slice-backup'), $response->get_error_message()))
+                sprintf(__('Could not connect to the storage service: %s', 'slice-backup'), $response->get_error_message())), (int) Cloud::TRANSIENT
             );
         }
 

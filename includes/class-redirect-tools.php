@@ -60,13 +60,16 @@ final class RedirectTools {
         $folderRe = str_replace('.', '\.', $folder);
         $label    = $host . ($prefix !== '' ? $prefix : '');
 
-        // Apache (.htaccess in the old site's folder: no leading slash in the pattern).
-        $apachePattern = $prefix === '' ? '^(.*)$' : '^' . $folderRe . '(?:/(.*))?$';
+        // Apache and IIS match against the path below the folder their rules file is in, which may be the
+        // old domain's root or the old site's own folder: the folder is optional in the pattern, and a
+        // condition on the whole address keeps other paths out.
+        $apachePattern = $prefix === '' ? '^(.*)$' : '^(?:' . $folderRe . '(?:/|$))?(.*)$';
         $apache        = "# Permanent (301) redirect of {$label} to {$dest}\n"
             . "# Put this in the .htaccess file of the OLD site, above its other rewrite rules.\n"
             . "<IfModule mod_rewrite.c>\n"
             . "RewriteEngine On\n"
             . "RewriteCond %{HTTP_HOST} {$hostRe} [NC]\n"
+            . ($prefix === '' ? '' : "RewriteCond %{REQUEST_URI} ^/{$folderRe}(/|$)\n")
             . "RewriteRule {$apachePattern} {$dest}/$1 [R=301,L]\n"
             . "</IfModule>\n";
 
@@ -86,13 +89,14 @@ final class RedirectTools {
         $nginx .= "}\n";
 
         // IIS (web.config of the old site, inside system.webServer > rewrite > rules).
-        $iisPattern = $prefix === '' ? '^(.*)$' : '^' . $folderRe . '(?:/(.*))?$';
+        $iisPattern = $apachePattern;
         $iis        = "<!-- Permanent (301) redirect of " . self::xml($label) . " to " . self::xml($dest) . " -->\n"
             . "<!-- Add this rule to the web.config of the OLD site, inside system.webServer > rewrite > rules. -->\n"
             . '<rule name="' . self::xml('Redirect ' . $label) . "\" stopProcessing=\"true\">\n"
             . '  <match url="' . self::xml($iisPattern) . "\" />\n"
             . "  <conditions>\n"
             . '    <add input="{HTTP_HOST}" pattern="' . self::xml($hostRe) . "\" />\n"
+            . ($prefix === '' ? '' : '    <add input="{URL}" pattern="' . self::xml('^/' . $folderRe . '(/|$)') . "\" />\n")
             . "  </conditions>\n"
             . '  <action type="Redirect" url="' . self::xml($dest . '/{R:1}') . "\" redirectType=\"Permanent\" />\n"
             . "</rule>\n";
@@ -112,9 +116,10 @@ final class RedirectTools {
      * Rows for a spreadsheet: the old address, the new address and how sure the match is.
      *
      * @param array<int, array{c: string, p: string, n: string}> $rows From UrlCheck::rows().
+     * @param array<int, string>                                 $sites Network site ID => its address.
      * @return array<int, array{0: string, 1: string, 2: string}>
      */
-    public static function mapRows(array $rows, string $oldBase, string $home): array {
+    public static function mapRows(array $rows, string $oldBase, string $home, array $sites = array()): array {
         $oldBase = preg_match('#^https?://[A-Za-z0-9.-]+(:\d{1,5})?(/[A-Za-z0-9._~/-]*)?$#', $oldBase) === 1 ? rtrim($oldBase, '/') : '';
         $home    = rtrim($home, '/');
         $out     = array();
@@ -122,9 +127,12 @@ final class RedirectTools {
             if ($row['p'] === '' || $row['n'] === '') {
                 continue;
             }
-            $out[] = array(
-                $oldBase . $row['p'],
-                $home . $row['n'],
+            $site   = rtrim((string) ($sites[(int) ($row['b'] ?? 0)] ?? $home), '/');
+            // A site in a folder of the network had the same folder under the old address.
+            $folder = strpos($site, $home . '/') === 0 ? substr($site, strlen($home)) : '';
+            $out[]  = array(
+                $oldBase . $folder . $row['p'],
+                $site . $row['n'],
                 $row['c'] === 'moved' ? 'moved' : 'review',
             );
         }

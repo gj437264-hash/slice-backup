@@ -24,6 +24,9 @@ class ChunkedDatabaseDumper {
     /** Maximum size of one INSERT statement, kept well under common max_allowed_packet values. */
     private const MAX_STATEMENT_BYTES = 1048576;
 
+    /** In a dump's header: its TIMESTAMP values are written in UTC and have to be imported that way. */
+    public const UTC_MARK = '-- Times are in UTC.';
+
     /** Network-level tables that a standalone single-site export must not carry. */
     private const NETWORK_TABLES = array('blogs', 'blogmeta', 'blog_versions', 'registration_log', 'signups', 'site', 'sitemeta');
 
@@ -87,6 +90,8 @@ class ChunkedDatabaseDumper {
         }
 
         $header = "-- Slice Backup SQL export\n-- Generated: " . gmdate('Y-m-d H:i:s') . " UTC\n"
+            . self::UTC_MARK . "\n"
+            . "SET time_zone = '+00:00';\n" // For anything else that imports this file.
             . "SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS = 0;\nSET SQL_MODE = 'NO_AUTO_VALUE_ON_ZERO';\n\n";
         if (file_put_contents($targetFile, $header) === false) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
             throw new \RuntimeException(esc_html__('Could not create the temporary database file. Check free disk space and folder permissions.', 'slice-backup'));
@@ -113,7 +118,9 @@ class ChunkedDatabaseDumper {
     public function step(array &$state, array $options, float $deadline): bool {
         // The file is utf8mb4 (see begin()), whatever character set this site's connection uses.
         return DbUtil::withUtf8mb4(function () use (&$state, $options, $deadline): bool {
-            return $this->writeTables($state, $options, $deadline);
+            return DbUtil::inUtc(function () use (&$state, $options, $deadline): bool {
+                return $this->writeTables($state, $options, $deadline);
+            });
         });
     }
 
@@ -179,6 +186,8 @@ class ChunkedDatabaseDumper {
 
         $base       = (string) $wpdb->base_prefix;
         $all        = DbUtil::tables($base);
+        // Another installation in the same database is left out, also in a single-network-site export.
+        $all        = array_values(array_diff($all, DbUtil::otherSitesTables($all, $base)));
         $mode       = $options['multisite_mode'] ?? 'entire_network';
         $subsiteId  = (int) ($options['subsite_id'] ?? 0);
         $standalone = !empty($options['convert_subsite_standalone']);
@@ -528,6 +537,7 @@ class ChunkedDatabaseDumper {
             $lengthSql[] = $wpdb->prepare('CHAR_LENGTH(%i) AS %i', $col, 'c' . $i);
         }
         $lengths = $wpdb->get_row('SELECT ' . implode(', ', $lengthSql) . $wpdb->prepare(' FROM %i', $actual) . $byKey, ARRAY_N); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Assembled from prepared fragments above.
+        $this->failOnReadError($actual);
         DbUtil::releaseMemory();
         if (!is_array($lengths)) {
             return;
@@ -582,6 +592,7 @@ class ChunkedDatabaseDumper {
             $ident = DbUtil::ident($col);
             for ($offset = 1; $offset <= $length; $offset += self::PIECE_CHARS) {
                 $piece = $wpdb->get_var($wpdb->prepare('SELECT SUBSTRING(%i, %d, %d) FROM %i', $col, $offset, self::PIECE_CHARS, $actual) . $byKey); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Assembled from prepared fragments above.
+                $this->failOnReadError($actual); // A value cut short by an error must not pass as whole.
                 DbUtil::releaseMemory();
                 if (!is_string($piece) || $piece === '') {
                     break;
@@ -591,6 +602,17 @@ class ChunkedDatabaseDumper {
                 $this->write($handle, "')" . $where . ' AND CHAR_LENGTH(' . $ident . ') = ' . ($offset - 1) . ";\n\n");
                 unset($piece);
             }
+        }
+    }
+
+    /** @throws \RuntimeException When the last read failed. */
+    private function failOnReadError(string $table): void {
+        global $wpdb;
+        if ((string) $wpdb->last_error !== '') {
+            throw new \RuntimeException(
+                esc_html(/* translators: 1: table name, 2: database error. */
+                sprintf(__('Reading table %1$s failed: %2$s', 'slice-backup'), $table, (string) $wpdb->last_error))
+            );
         }
     }
 
@@ -614,10 +636,12 @@ class ChunkedDatabaseDumper {
         // belong to this site and are never put in a bundle.
         if ($role === 'options') {
             $filters[] = $wpdb->prepare(
-                'option_name NOT LIKE %s AND option_name NOT LIKE %s AND option_name NOT LIKE %s',
+                'option_name NOT LIKE %s AND option_name NOT LIKE %s AND option_name NOT LIKE %s AND option_name NOT LIKE %s AND option_name NOT LIKE %s',
                 $wpdb->esc_like('slice_backup_') . '%',
                 $wpdb->esc_like('_transient_slice_backup_') . '%',
-                $wpdb->esc_like('_transient_timeout_slice_backup_') . '%'
+                $wpdb->esc_like('_transient_timeout_slice_backup_') . '%',
+                $wpdb->esc_like('_site_transient_slice_backup_') . '%',
+                $wpdb->esc_like('_site_transient_timeout_slice_backup_') . '%'
             );
         } elseif ($role === 'sitemeta') {
             $filters[] = $wpdb->prepare(

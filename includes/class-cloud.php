@@ -19,6 +19,9 @@ if (!defined('ABSPATH')) {
  * Cloud destinations.
  */
 final class Cloud {
+    /** Exception code of a failure that is worth trying again (the network, or a server error). */
+    public const TRANSIENT = 599;
+
     /**
      * Providers. "kind" selects the implementation; {region}/{account} are endpoint placeholders.
      *
@@ -333,15 +336,19 @@ final class Cloud {
      * @return T
      * @throws \Throwable The last error.
      */
-    public static function withRetry(callable $operation, ?float $deadline = null) {
+    public static function withRetry(callable $operation, ?float $deadline = null, float $giveUpAfter = 0.0) {
         $attempt = 0;
+        $start   = microtime(true);
         while (true) {
             try {
                 return $operation();
             } catch (\Throwable $e) {
                 $attempt++;
-                $transient = (bool) preg_match('/HTTP 5\d\d|Could not connect|Could not reach|timed out/i', $e->getMessage());
-                if (!$transient || $attempt >= 3) {
+                // The code and the status say it in every language; the English words are for messages passed through.
+                $transient = $e->getCode() === self::TRANSIENT
+                    || ($e instanceof DropboxError && ($e->status === 0 || $e->status === 429 || $e->status >= 500))
+                    || preg_match('/HTTP 5\d\d|Could not connect|Could not reach|timed out/i', $e->getMessage()) === 1;
+                if (!$transient || $attempt >= 3 || ($giveUpAfter > 0 && microtime(true) - $start > $giveUpAfter)) {
                     throw $e;
                 }
                 $wait = (float) ($attempt * 2);

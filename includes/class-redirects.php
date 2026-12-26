@@ -422,7 +422,8 @@ final class Redirects {
             case 'paths_apply':
                 $count = self::buildPathMap(\SliceBackup\MigratorEngine::truthy($args['include_suggested'] ?? ''));
                 $data['paths_count']  = $count;
-                $data['paths_active'] = $count > 0;
+                // Permanent redirects stay in browsers: a new list waits to be switched on, after a look.
+                $data['paths_active'] = false;
                 break;
 
             case 'paths_toggle':

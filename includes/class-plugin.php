@@ -213,6 +213,8 @@ final class Plugin {
             'isMultisite'   => is_multisite(),
             'networkDomain' => is_multisite() && defined('DOMAIN_CURRENT_SITE') ? (string) DOMAIN_CURRENT_SITE : '',
             'chunkSize'     => self::uploadChunkSize(),
+            // How far the browser may grow its upload pieces on a fast connection.
+            'maxChunkSize'  => self::uploadChunkSize(32 * MB_IN_BYTES),
             'components'    => self::components(),
             // "files_only" is a shortcut in the screen (Full site without the database); the engine only sees component flags.
             'presets'       => array_merge(MigratorEngine::PRESETS, array('files_only' => array_values(array_diff(MigratorEngine::PRESETS['full'], array('db'))))),
@@ -230,12 +232,12 @@ final class Plugin {
     /**
      * Bytes per upload request: below the server's upload limit, capped at 8 MB.
      */
-    public static function uploadChunkSize(): int {
+    public static function uploadChunkSize(int $cap = 8388608): int {
         $max = (int) wp_max_upload_size();
         if ($max <= 0) {
             $max = 2 * MB_IN_BYTES;
         }
-        return (int) max(256 * KB_IN_BYTES, min(8 * MB_IN_BYTES, (int) floor($max * 0.9)));
+        return (int) max(256 * KB_IN_BYTES, min($cap, (int) floor($max * 0.9)));
     }
 
     /**

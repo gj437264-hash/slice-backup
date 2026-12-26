@@ -67,7 +67,27 @@ final class RestoreRollback {
         if ($record === null) {
             $record = self::importLegacyFile();
         }
-        return is_array($record) && self::isValid($record) ? $record : null;
+        if (!is_array($record)) {
+            return null;
+        }
+        $record = self::withoutHidden($record);
+        return self::isValid($record) ? $record : null;
+    }
+
+    /**
+     * Versions up to 2.4.0 also recorded hidden files such as .DS_Store, which no undo needs and which
+     * made the whole record invalid. They are dropped, so those safety copies can still be used.
+     *
+     * @param array<string, mixed> $record
+     * @return array<string, mixed>
+     */
+    private static function withoutHidden(array $record): array {
+        if (isset($record['folders']) && is_array($record['folders'])) {
+            $record['folders'] = array_values(array_filter($record['folders'], static function ($folder): bool {
+                return !is_array($folder) || !is_string($folder['live'] ?? null) || strpos(basename(wp_normalize_path($folder['live'])), '.') !== 0;
+            }));
+        }
+        return $record;
     }
 
     /**
@@ -408,10 +428,10 @@ final class RestoreRollback {
     }
 
     public static function delete(string $path): void {
-        if (is_dir($path) && !is_link($path)) {
-            Storage::removeDirectory($path);
-        } elseif (file_exists($path) || is_link($path)) {
+        if (is_file($path) && !is_link($path)) {
             wp_delete_file($path);
+        } else {
+            Storage::removeDirectory($path); // A folder, or a link or junction (removed, never entered).
         }
     }
 
@@ -479,6 +499,11 @@ final class RestoreRollback {
         }
         self::renameTables($pairs);
         if ($pairs !== array()) {
+            // The record lived in the database that was just moved aside. Save what is left to do in the
+            // one that is live now, so a stop from here on can be finished with another "Undo".
+            wp_cache_flush();
+            self::save(array_merge($record, array('tables' => array())));
+            self::scheduleCleanup();
             // Tables the backup did not hold stayed in place; their foreign keys followed the tables just moved aside.
             TableConstraints::repoint($trash, $prefix);
             self::dropTables($drop);

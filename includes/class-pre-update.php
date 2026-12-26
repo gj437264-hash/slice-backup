@@ -337,7 +337,8 @@ final class PreUpdate {
         $dir   = Storage::dir();
         $found = array();
         foreach ((array) scandir($dir) as $file) {
-            if (is_string($file) && Storage::isBundleName($file) && self::isRecoveryPoint($file) && is_file($dir . '/' . $file)) {
+            // Only this site's own: an uploaded recovery point of another site is never deleted by itself.
+            if (is_string($file) && Storage::isBundleName($file) && self::isRecoveryPoint($file) && Storage::isOwnName($file) && is_file($dir . '/' . $file)) {
                 $found[$file] = (int) filemtime($dir . '/' . $file);
             }
         }

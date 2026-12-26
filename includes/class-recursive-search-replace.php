@@ -85,10 +85,14 @@ class RecursiveSearchReplace {
             $pairs[$oldPlain] = $newPlain;
         }
 
-        foreach ($pairs as $from => $to) {
-            $escapedFrom = str_replace('/', '\\/', $from);
-            if ($escapedFrom !== $from) {
-                $pairs[$escapedFrom] = str_replace('/', '\\/', $to);
+        // Escaped once (JSON) and twice (JSON kept as a text inside JSON).
+        $plain = $pairs;
+        foreach (array('\\/', '\\\\\\/') as $slash) {
+            foreach ($plain as $from => $to) {
+                $escapedFrom = str_replace('/', $slash, (string) $from);
+                if ($escapedFrom !== (string) $from) {
+                    $pairs[$escapedFrom] = str_replace('/', $slash, $to);
+                }
             }
         }
 
@@ -206,6 +210,11 @@ class RecursiveSearchReplace {
             foreach (array_merge(array($pk['column']), $columns) as $col) {
                 $fields[] = $wpdb->prepare('%i', $col);
             }
+            // Read too, so an update can write them back unchanged instead of letting the database set them.
+            $ownTimes = DbUtil::selfUpdatingColumns($table);
+            foreach ($ownTimes as $col) {
+                $fields[] = $wpdb->prepare('%i', $col);
+            }
             $select = 'SELECT ' . implode(', ', $fields) . $wpdb->prepare(' FROM %i', $table);
 
             // Sizes of the matching rows' text columns, used to load only what fits the memory budget.
@@ -215,6 +224,11 @@ class RecursiveSearchReplace {
             }
             $measure = $wpdb->prepare('SELECT %i AS slicebk_key, (', $pk['column']) . implode(' + ', $lengths) . $wpdb->prepare(') AS slicebk_bytes FROM %i', $table);
             $cap     = MemoryBudget::rowCap(self::ROWS_PER_QUERY);
+
+            $repeatUnsafe = false;
+            foreach ($pairs as $from => $to) {
+                $repeatUnsafe = $repeatUnsafe || strpos((string) $to, (string) $from) !== false;
+            }
 
             $last   = $state['last'];
             $chunks = 0;
@@ -249,6 +263,7 @@ class RecursiveSearchReplace {
                     $result = $this->replaceInLargeRow($table, $pk, $upper, $columns, $pairs);
                     if ($result === false) {
                         $stats['errors']++;
+                        $stats['errorTables'][$table] = true;
                     } elseif ($result) {
                         $stats['rowsUpdated']++;
                     }
@@ -284,12 +299,22 @@ class RecursiveSearchReplace {
                         unset($updated);
                     }
                     if (!empty($changes)) {
+                        foreach ($ownTimes as $col) {
+                            $changes[$col] = $row[$col];
+                        }
                         if ($wpdb->update($table, $changes, array($pk['column'] => $row[$pk['column']])) === false) {
                             $stats['errors']++;
+                            $stats['errorTables'][$table] = true;
                         } else {
                             $stats['rowsUpdated']++;
                         }
                         DbUtil::releaseMemory();
+                        // With a new address that contains the old one, a row done twice is damaged: save
+                        // the position after every changed row, not only after the group.
+                        if ($repeatUnsafe && $this->onWindow !== null) {
+                            $state['last'] = (string) $row[$pk['column']];
+                            ($this->onWindow)($state);
+                        }
                     }
                     unset($row, $changes);
                 }
@@ -379,6 +404,7 @@ class RecursiveSearchReplace {
         );
 
         $changed = null;
+        $failed  = false; // A column that had to be left as it was.
         foreach ($columns as $col) {
             $likes = array();
             foreach (self::shortestNeedles(array_keys($pairs)) as $from) {
@@ -399,6 +425,8 @@ class RecursiveSearchReplace {
             $jsonSerialized = false;
             if ($length > self::LARGE_VALUE_CHARS && !$serialized && preg_match('/^\s*[\[{"]/', (string) $info['head']) === 1) {
                 $jsonSerialized = (bool) $wpdb->get_var($wpdb->prepare('SELECT %i REGEXP %s FROM %i', $col, self::SERIALIZED_IN_JSON, $table) . $byKey); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Assembled from prepared fragments above.
+                // The database gives up on a very long text: that is not a "no".
+                $jsonSerialized = $jsonSerialized || (string) $wpdb->last_error !== '';
                 DbUtil::releaseMemory();
                 if ($jsonSerialized && $length > self::MAX_JSON_CHARS) {
                     // Too large to rewrite safely in memory: left unchanged and reported, not broken.
@@ -407,7 +435,24 @@ class RecursiveSearchReplace {
                 }
             }
 
+            // The database's REPLACE() cannot tell "old.com" from the start of "old.com.au". A value that
+            // holds such a longer address is replaced in PHP instead, or left and reported when too large.
+            $longer = false;
             if ($length > self::LARGE_VALUE_CHARS && !$serialized && !$jsonSerialized) {
+                $alternatives = array();
+                foreach (array_keys($pairs) as $from) {
+                    $alternatives[] = preg_quote((string) $from);
+                }
+                $found  = $wpdb->get_var($wpdb->prepare('SELECT %i REGEXP %s FROM %i', $col, '(' . implode('|', $alternatives) . ')([A-Za-z0-9_-]|[.][A-Za-z0-9])', $table) . $byKey); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Assembled from prepared fragments above.
+                $longer = !empty($found) || (string) $wpdb->last_error !== '';
+                DbUtil::releaseMemory();
+                if ($longer && $length > self::MAX_JSON_CHARS) {
+                    $failed = true;
+                    continue;
+                }
+            }
+
+            if ($length > self::LARGE_VALUE_CHARS && !$serialized && !$jsonSerialized && !$longer) {
                 // In one statement, and by way of marks: replacing one form after the other would find the
                 // old address again inside a new one that contains it (old.com to old.com/blog).
                 $value = $wpdb->prepare('%i', $col);
@@ -420,7 +465,13 @@ class RecursiveSearchReplace {
                 foreach ($pairs as $to) {
                     $value = 'REPLACE(' . $value . $wpdb->prepare(', %s, %s)', $mark . (++$i) . '}', (string) $to);
                 }
-                $result = $wpdb->query($wpdb->prepare('UPDATE %i SET %i = ', $table, $col) . $value . $byKey); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Assembled from prepared fragments above.
+                $result = $wpdb->query($wpdb->prepare('UPDATE %i SET %i = ', $table, $col) . $value . self::keepTimes($table) . $byKey); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Assembled from prepared fragments above.
+                if ($result !== false && DbUtil::valueWasLost()) {
+                    throw new \RuntimeException(
+                        esc_html(/* translators: %s: table name. */
+                        sprintf(__('Changing the address would make a value in table %s larger than this database server accepts (max_allowed_packet), which would empty it. Nothing on the live site was changed. Ask your host to raise max_allowed_packet, then restore again.', 'slice-backup'), $table))
+                    );
+                }
                 DbUtil::releaseMemory();
                 if ($result === false) {
                     return false;
@@ -460,7 +511,7 @@ class RecursiveSearchReplace {
             }
             $changed = true;
         }
-        return $changed;
+        return $failed ? false : $changed;
     }
 
     /** Characters read per query when a large value is loaded in pieces. */
@@ -539,7 +590,7 @@ class RecursiveSearchReplace {
             unset($value, $out);
 
             $where = $wpdb->remove_placeholder_escape($byKey); // Sent directly, not through wpdb.
-            $stmt  = $wpdb->dbh->prepare('UPDATE ' . DbUtil::ident($table) . ' SET ' . DbUtil::ident($col) . ' = ?' . $where);
+            $stmt  = $wpdb->dbh->prepare('UPDATE ' . DbUtil::ident($table) . ' SET ' . DbUtil::ident($col) . ' = ?' . self::keepTimes($table) . $where);
             if (!($stmt instanceof \mysqli_stmt)) {
                 return false;
             }
@@ -592,12 +643,20 @@ class RecursiveSearchReplace {
      * @param int|string                           $key
      * @param string                               $byKey Prepared WHERE clause of the row.
      */
+    private static function keepTimes(string $table): string {
+        $keep = '';
+        foreach (DbUtil::selfUpdatingColumns($table) as $name) {
+            $keep .= ', ' . DbUtil::ident($name) . ' = ' . DbUtil::ident($name);
+        }
+        return $keep;
+    }
+
     private function writeLargeValue(string $table, string $col, array $pk, $key, string $byKey, string $value): bool {
         global $wpdb;
 
         if ($wpdb->dbh instanceof \mysqli && $value !== '') {
             $where = $wpdb->remove_placeholder_escape($byKey); // Sent directly, not through wpdb.
-            $stmt  = $wpdb->dbh->prepare('UPDATE ' . DbUtil::ident($table) . ' SET ' . DbUtil::ident($col) . ' = ?' . $where);
+            $stmt  = $wpdb->dbh->prepare('UPDATE ' . DbUtil::ident($table) . ' SET ' . DbUtil::ident($col) . ' = ?' . self::keepTimes($table) . $where);
             if ($stmt instanceof \mysqli_stmt) {
                 $blob = null;
                 $stmt->bind_param('b', $blob);
@@ -712,7 +771,35 @@ class RecursiveSearchReplace {
             return $this->replaceInJson($value, $pairs);
         }
 
-        return strtr($value, $pairs);
+        return self::swap($value, $pairs);
+    }
+
+    /**
+     * strtr() that does not take one address for the start of another: "https://example.com" is left
+     * alone in "https://example.com.au" and "https://example.company".
+     *
+     * @param array<string, string> $pairs
+     */
+    private static function swap(string $value, array $pairs): string {
+        static $key = null, $pattern = '';
+
+        if ($pairs !== $key) {
+            $key   = $pairs;
+            $froms = array_map('strval', array_keys($pairs));
+            usort($froms, static function (string $a, string $b): int {
+                return strlen($b) <=> strlen($a); // Longest first, like strtr().
+            });
+            $alternatives = array();
+            foreach ($froms as $from) {
+                $address        = preg_match('#//|%2f|\\\\/#i', $from) === 1;
+                $alternatives[] = preg_quote($from, '#') . ($address ? '(?![A-Za-z0-9_\-]|\.[A-Za-z0-9])' : '');
+            }
+            $pattern = '#' . implode('|', $alternatives) . '#';
+        }
+        $result = preg_replace_callback($pattern, static function (array $m) use ($pairs): string {
+            return (string) $pairs[$m[0]];
+        }, $value);
+        return is_string($result) ? $result : strtr($value, $pairs);
     }
 
     /**
@@ -749,11 +836,11 @@ class RecursiveSearchReplace {
                 }
                 $end += 2;
             }
-            $out .= strtr(substr($json, $pos, $quote - $pos), $pairs)
+            $out .= self::swap(substr($json, $pos, $quote - $pos), $pairs)
                 . $this->replaceJsonText(substr($json, $quote, $end + 1 - $quote), $pairs);
             $pos = $end + 1;
         }
-        return $out . strtr((string) substr($json, $pos), $pairs);
+        return $out . self::swap((string) substr($json, $pos), $pairs);
     }
 
     /**
@@ -764,7 +851,7 @@ class RecursiveSearchReplace {
     private function replaceJsonText(string $raw, array $pairs): string {
         $text = json_decode($raw);
         if (!is_string($text) || (!is_serialized($text) && !self::isJsonHoldingSerialized($text))) {
-            return strtr($raw, $pairs);
+            return self::swap($raw, $pairs);
         }
 
         $updated = $this->replaceString($text, $pairs);

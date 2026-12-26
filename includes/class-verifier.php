@@ -318,7 +318,7 @@ final class Verifier {
         try {
             $zipPath = $path;
             if ($encrypted) {
-                $temp  = Storage::tempFile('verify', 'zip');
+                $temp  = Storage::tempFile('verify', 'tmp'); // Not .zip: a copy left by a stopped request is not a backup.
                 $plain = array();
                 do {
                     $done = Crypto::decryptStep($path, $temp, $passphrase, $plain, microtime(true) + 10);
@@ -348,7 +348,9 @@ final class Verifier {
             }
         }
 
-        $result = self::evaluate($failed, array('hasDb' => $hasDb, 'encrypted' => $encrypted, 'skipped' => $skipped, 'remote' => 'na'));
+        $earlier = self::readSidecar($bundle);
+        $missing = $earlier !== null ? $earlier['missing'] : array();
+        $result  = self::evaluate($failed, array('hasDb' => $hasDb, 'encrypted' => $encrypted, 'skipped' => $skipped, 'remote' => 'na', 'dbShort' => in_array('rows_missing', $missing, true), 'missed' => in_array('files_missing', $missing, true)));
         // A passphrase that does not open the file says nothing about the backup itself, so it must not replace
         // an earlier good result (a damaged encrypted file looks the same, but a typing mistake is far more likely).
         $unopened = false;
@@ -368,6 +370,7 @@ final class Verifier {
                     'bundle'         => $bundle,
                     'size'           => Storage::filesize($path),
                     'digest'         => $digest !== '' ? $digest : str_repeat('0', 64),
+                    'missing'        => $missing,
                     'block'          => self::BLOCK,
                     'level'          => $result['level'],
                     'checks'         => $result['checks'],
@@ -382,6 +385,9 @@ final class Verifier {
         $messages = array();
         foreach ($failed as $item) {
             $messages[] = self::describe((string) ($item['code'] ?? ''));
+        }
+        foreach ($missing as $code) {
+            $messages[] = self::describe($code);
         }
         return array(
             'level'    => $result['level'],
@@ -467,7 +473,7 @@ final class Verifier {
         $checks = array(
             'structure'  => 'pass',
             'database'   => empty($context['hasDb']) ? 'na' : (!empty($context['dbShort']) ? 'skip' : 'pass'),
-            'content'    => !empty($context['skipped']) ? 'skip' : 'pass',
+            'content'    => !empty($context['skipped']) || !empty($context['missed']) ? 'skip' : 'pass',
             'digest'     => 'pass',
             'encryption' => !empty($context['encrypted']) ? 'pass' : 'na',
             'remote'     => (string) ($context['remote'] ?? 'na'),
@@ -502,6 +508,7 @@ final class Verifier {
             'sql_end'         => __('The database file is incomplete: its end marker is missing.', 'slice-backup'),
             'sql_tables'      => __('The database file lists a different number of tables than were exported.', 'slice-backup'),
             'rows_missing'    => __('Not every row of every database table could be read when the backup was made.', 'slice-backup'),
+            'files_missing'   => __('Some files or folders could not be read when the backup was made, so they are not in it.', 'slice-backup'),
             'crc'             => __('A file in the archive does not match its checksum.', 'slice-backup'),
             'entry_size'      => __('A file in the archive has the wrong size.', 'slice-backup'),
             'entry_read'      => __('A file in the archive could not be read back.', 'slice-backup'),
@@ -583,6 +590,8 @@ final class Verifier {
             'size'        => (float) ($data['size'] ?? 0),
             'digest'      => $digest,
             'checks'      => $checks,
+            // What the backup lacked when it was made: checking the file again cannot find that out.
+            'missing'     => array_values(array_intersect(array('rows_missing', 'files_missing'), array_filter((array) ($data['missing'] ?? array()), 'is_string'))),
         );
     }
 
@@ -638,7 +647,7 @@ final class Verifier {
         foreach (is_array($runs) ? $runs : array() as $run) {
             $name = is_array($run) ? (string) ($run['bundle'] ?? '') : '';
             if ($name !== '' && !empty($run['ok']) && !isset($list[$name])) {
-                $list[$name] = array('level' => (string) ($run['level'] ?? 'none'), 'remote' => !empty($run['remote']), 'time' => (int) ($run['time'] ?? 0));
+                $list[$name] = array('level' => (string) ($run['level'] ?? 'none'), 'remote' => !empty($run['remote']), 'time' => (int) ($run['time'] ?? 0), 'db' => isset($run['db']) ? !empty($run['db']) : null);
             }
         }
         return $list;

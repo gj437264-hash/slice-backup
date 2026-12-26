@@ -75,6 +75,10 @@ final class S3Destination implements Destination {
         }
         if ($isCustom) {
             self::assertEndpointAllowed($endpoint, !empty($config['endpoint_private_ok']));
+            if (empty($config['path_style'])) {
+                // The request then goes to "bucket.host", which can be another place than the host alone.
+                self::assertEndpointAllowed((string) preg_replace('#^(https?://)#i', '${1}' . $bucket . '.', $endpoint), !empty($config['endpoint_private_ok']));
+            }
         }
 
         $this->bucket    = $bucket;
@@ -317,12 +321,20 @@ final class S3Destination implements Destination {
         $size = Storage::filesize($path);
 
         if ($size <= self::PART_SIZE) {
-            $this->client->putObject($key, (string) file_get_contents($path)); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+            $client = $this->client;
+            $this->storedDespite(
+                $key,
+                $size,
+                static function () use ($client, $key, $path): void {
+                    $client->putObject($key, (string) file_get_contents($path)); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+                }
+            );
             $state['offset'] = $size;
             return true;
         }
 
-        if (empty($state['uploadId'])) {
+        $new = empty($state['uploadId']);
+        if ($new) {
             // Larger parts for a very large bundle, in whole MB (some services want all parts equal).
             $partSize = max((float) self::PART_SIZE, ceil($size / self::PLANNED_PARTS / MB_IN_BYTES) * MB_IN_BYTES);
             $state    = array('uploadId' => $this->client->createMultipart($key), 'key' => $key, 'offset' => 0.0, 'part' => 1, 'etags' => array(), 'partSize' => $partSize);
@@ -354,6 +366,16 @@ final class S3Destination implements Destination {
                 $state['part']   = $number + 1;
                 $state['offset'] = (float) $state['offset'] + strlen($body);
             }
+        } catch (\Throwable $e) {
+            if ($new) {
+                // Nobody else knows of this upload yet: end it, or its parts stay stored and billed.
+                try {
+                    $this->client->abortMultipart($key, (string) $state['uploadId']);
+                } catch (\Throwable $ignored) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch
+                }
+                $state = array();
+            }
+            throw $e;
         } finally {
             fclose($handle); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
         }
@@ -365,8 +387,37 @@ final class S3Destination implements Destination {
         foreach ((array) $state['etags'] as $number => $etag) {
             $etags[(int) $number] = (string) $etag;
         }
-        $this->client->completeMultipart($key, (string) $state['uploadId'], $etags);
+        $client = $this->client;
+        $id     = (string) $state['uploadId'];
+        $this->storedDespite(
+            $key,
+            $size,
+            static function () use ($client, $key, $id, $etags): void {
+                $client->completeMultipart($key, $id, $etags);
+            }
+        );
         return true;
+    }
+
+    /**
+     * Runs the request that stores a file. When it reports a failure but the file is there with the
+     * right size, only the answer was lost.
+     *
+     * @throws \Throwable What $store threw, when the file is not there.
+     */
+    private function storedDespite(string $key, float $size, callable $store): void {
+        try {
+            $store();
+        } catch (\Throwable $e) {
+            try {
+                $stored = $this->client->headObject($key);
+            } catch (\Throwable $ignored) {
+                $stored = null;
+            }
+            if ($stored === null || (float) $stored !== $size) {
+                throw $e;
+            }
+        }
     }
 
     public function abortUpload(array $state): void {
