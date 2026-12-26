@@ -2244,6 +2244,19 @@ class MigratorEngine {
             $job->warnings[] = $warning;
             RestoreLog::add($job, RestoreLog::WARNING, $warning);
         }
+        if (!empty($stats['tablesWithoutKey'])) {
+            $names           = array_map(static function (string $table) use ($stagePrefix, $job): string {
+                return (string) $job->data['targetPrefix'] . substr($table, strlen($stagePrefix));
+            }, array_values((array) $stats['tablesWithoutKey']));
+            $warning         = sprintf(
+                /* translators: %s: comma-separated table names. */
+                __('These plugin tables still hold the old address, because they have no simple primary key and cannot be updated row by row: %s', 'slice-backup'),
+                implode(', ', array_slice($names, 0, 10)) . (count($names) > 10 ? ', …' : '')
+            );
+            $job->warnings[] = $warning;
+            RestoreLog::add($job, RestoreLog::WARNING, $warning, array('tables' => $names), __('Check the pages of the plugins these tables belong to. Saving the plugin\'s settings or rebuilding its data usually writes the new address.', 'slice-backup'));
+        }
+        self::pinStagedAddresses($job);
 
         if (is_multisite()) {
             $manifest  = (array) $job->data['manifest'];
@@ -2305,7 +2318,88 @@ class MigratorEngine {
         if ($sourceHome !== '' && $sourceHome !== $sourceSite) {
             $pairs += RecursiveSearchReplace::urlPairs($sourceHome, $newHome);
         }
+
+        // The manifest holds the address the source site used. When wp-config.php sets it (WP_HOME,
+        // WP_SITEURL), its database can hold another one, which would become this site's address.
+        $job->data['urlToHome'] = $newHome;
+        $known                  = array($sourceSite, $sourceHome, untrailingslashit(esc_url_raw((string) ($manifest['siteurl'] ?? ''))), $newSite, $newHome);
+        foreach (self::stagedAddresses($job) as $name => $stored) {
+            $stored = untrailingslashit(esc_url_raw($stored));
+            if (preg_match('#^https?://[^/]#i', $stored) !== 1 || in_array($stored, $known, true)) {
+                continue;
+            }
+            $known[] = $stored;
+            $pairs  += RecursiveSearchReplace::urlPairs($stored, $name === 'home' ? $newHome : $newSite);
+            $note    = sprintf(
+                /* translators: 1: address stored in the backup's database, 2: address the site used, 3: this site's address. */
+                __('The database in this backup holds the address %1$s, although the site used %2$s (usually because wp-config.php sets the address). Both were changed to %3$s.', 'slice-backup'),
+                $stored,
+                $sourceSite !== '' ? $sourceSite : '-',
+                $newSite
+            );
+            $job->data['summary']['notes'][] = $note;
+            RestoreLog::add($job, RestoreLog::INFO, $note);
+        }
         return $pairs;
+    }
+
+    /**
+     * The staged options table that becomes the one this site reads its own address from, or '' when
+     * the backup does not hold it.
+     */
+    private static function stagedMainOptions(Job $job): string {
+        global $wpdb;
+
+        if (is_multisite() && !is_main_site()) {
+            return '';
+        }
+        $live  = is_multisite() ? $wpdb->get_blog_prefix(get_main_site_id()) . 'options' : $wpdb->options;
+        $table = (string) $job->data['stagePrefix'] . substr($live, strlen((string) $wpdb->base_prefix));
+        return in_array($table, DbUtil::optionsTables((string) $job->data['stagePrefix']), true) ? $table : '';
+    }
+
+    /**
+     * The site addresses as the staged database holds them.
+     *
+     * @return array<string, string> siteurl and home, as far as they are there.
+     */
+    private static function stagedAddresses(Job $job): array {
+        global $wpdb;
+
+        $table = self::stagedMainOptions($job);
+        $found = array();
+        foreach ($table !== '' ? array('siteurl', 'home') : array() as $name) {
+            $value = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name = %s', $table, $name));
+            if (is_string($value)) {
+                $found[$name] = $value;
+            }
+        }
+        return $found;
+    }
+
+    /**
+     * Makes the staged database carry this site's own address, whatever the backup holds, and checks it:
+     * with another one the restored site would send visitors, and logins, to that address.
+     *
+     * @throws \RuntimeException When the address could not be set.
+     */
+    private static function pinStagedAddresses(Job $job): void {
+        global $wpdb;
+
+        $want = array(
+            'siteurl' => (string) ($job->data['urlTo'] ?? $job->data['targetSiteUrl']),
+            'home'    => (string) ($job->data['urlToHome'] ?? $job->data['targetHomeUrl']),
+        );
+        foreach (self::stagedAddresses($job) as $name => $stored) {
+            if ($want[$name] !== '' && untrailingslashit($stored) !== $want[$name]) {
+                $wpdb->query($wpdb->prepare('UPDATE %i SET option_value = %s WHERE option_name = %s', self::stagedMainOptions($job), $want[$name], $name));
+            }
+        }
+        foreach (self::stagedAddresses($job) as $name => $stored) {
+            if ($want[$name] !== '' && untrailingslashit($stored) !== $want[$name]) {
+                throw new \RuntimeException(esc_html__('This site\'s address could not be written to the restored database, so the restore was stopped. Nothing on the live site was changed.', 'slice-backup'));
+            }
+        }
     }
 
     /**

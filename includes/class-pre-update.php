@@ -61,6 +61,9 @@ final class PreUpdate {
     /** @var bool Whether this request already saved the database. */
     private static $dbSaved = false;
 
+    /** @var string[] Recovery points made in this request. */
+    private static $made = array();
+
     public static function init(): void {
         add_filter('upgrader_pre_install', array(__CLASS__, 'beforeInstall'), 10, 2);
         // WordPress does not run "upgrader_pre_install" for its own updates.
@@ -242,7 +245,8 @@ final class PreUpdate {
         }
         $result = (array) ($job->data['result'] ?? array());
         self::note('done', $notes, (string) ($result['bundleFile'] ?? ''), $label);
-        self::prune((int) $settings['pre_update']['keep']);
+        self::$made[] = (string) ($result['bundleFile'] ?? '');
+        self::prune((int) $settings['pre_update']['keep'], self::$made);
     }
 
     private static function runWithinBudget(Job $job): Job {
@@ -330,9 +334,14 @@ final class PreUpdate {
     /**
      * Keeps the newest $keep recovery points and deletes the rest. Other backups are never touched.
      *
+     * A run saves the database only once, with its first item, so in a run of many updates that point is
+     * the oldest one. It must outlive the run: what this run made, and the newest point that holds the
+     * database, stay even beyond the limit.
+     *
+     * @param string[] $protect Names that are never deleted (the points of this run).
      * @return string[] Deleted names.
      */
-    public static function prune(int $keep): array {
+    public static function prune(int $keep, array $protect = array()): array {
         $keep  = max(1, $keep);
         $dir   = Storage::dir();
         $found = array();
@@ -343,13 +352,40 @@ final class PreUpdate {
             }
         }
         arsort($found);
+        $names   = array_keys($found);
+        $surplus = array_slice($names, $keep);
+        if ($surplus === array()) {
+            return array();
+        }
+        $history = Verifier::history();
+        foreach ($names as $file) { // Newest first.
+            if (self::holdsDatabase($file, $history[$file]['db'] ?? null)) {
+                $protect[] = $file;
+                break;
+            }
+        }
         $deleted = array();
-        foreach (array_slice(array_keys($found), $keep) as $file) {
-            if (Storage::delete($file)) {
+        foreach ($surplus as $file) {
+            if (!in_array($file, $protect, true) && Storage::delete($file)) {
                 $deleted[] = $file;
             }
         }
         return $deleted;
+    }
+
+    /**
+     * Whether a recovery point holds the database: as noted when it was made, or from its manifest. An
+     * encrypted one that was not noted cannot be looked into, so it counts as holding it.
+     */
+    private static function holdsDatabase(string $file, ?bool $noted): bool {
+        if ($noted !== null) {
+            return $noted;
+        }
+        if (strtolower(substr($file, -8)) === '.slicebk') {
+            return true;
+        }
+        $manifest = Storage::readManifest(Storage::dir() . '/' . $file);
+        return is_array($manifest) && !empty($manifest['components']['database']);
     }
 
     /**

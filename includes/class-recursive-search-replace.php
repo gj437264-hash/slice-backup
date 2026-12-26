@@ -178,7 +178,9 @@ class RecursiveSearchReplace {
 
         $pk = DbUtil::primaryKey($table);
         if ($pk === null) {
-            $stats['tablesWithoutKey'][] = $table;
+            if ($this->holdsAny($table, array_keys($pairs))) {
+                $stats['tablesWithoutKey'][] = $table; // Named in the restore report.
+            }
             return true;
         }
 
@@ -332,6 +334,32 @@ class RecursiveSearchReplace {
         }
 
         return true;
+    }
+
+    /**
+     * Whether a text column of a table holds one of the search texts. A search that fails counts as yes:
+     * the table is then named rather than passed over in silence.
+     *
+     * @param array<int, int|string> $needles
+     */
+    private function holdsAny(string $table, array $needles): bool {
+        global $wpdb;
+
+        $likes = array();
+        foreach (DbUtil::columns($table) as $col) {
+            if (DbUtil::isTextType($col['type'])) {
+                foreach (self::shortestNeedles($needles) as $needle) {
+                    $likes[] = $wpdb->prepare('%i LIKE %s', $col['name'], '%' . $wpdb->esc_like($needle) . '%');
+                }
+            }
+        }
+        if ($likes === array()) {
+            return false;
+        }
+        $found = $wpdb->get_var($wpdb->prepare('SELECT 1 FROM %i', $table) . ' WHERE ' . implode(' OR ', $likes) . ' LIMIT 1'); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Assembled from prepared fragments above.
+        $holds = $found !== null || (string) $wpdb->last_error !== '';
+        DbUtil::releaseMemory();
+        return $holds;
     }
 
     /**

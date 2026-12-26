@@ -1062,8 +1062,8 @@ final class Storage {
 
             if (strpos($entry, 'extract_') === 0 && is_dir($path)) {
                 self::removeDirectory($path);
-            } elseif (preg_match('/^verify-[a-z0-9]{20}\.(?:zip|tmp)$/', $entry) === 1 && is_file($path) && ($now - (int) filemtime($path)) > HOUR_IN_SECONDS) {
-                wp_delete_file($path); // A decrypted copy left by a verification that was stopped.
+            } elseif (preg_match('/^(?:(?:verify|urlcheck)-[a-z0-9]{20}\.(?:zip|tmp)|urls-[a-z0-9]{20}\.ndjson|replace-(?:in|out)-[a-z0-9]{20}\.tmp)$/', $entry) === 1 && is_file($path) && ($now - (int) filemtime($path)) > HOUR_IN_SECONDS) {
+                wp_delete_file($path); // A decrypted copy or a piece of the database, left by a request that was stopped.
             } elseif (strpos($entry, 'rootfiles-') === 0 && is_dir($path) && ($now - (int) filemtime($path)) > 7 * DAY_IN_SECONDS) {
                 self::removeDirectory($path);
             } elseif (preg_match('/^database-[a-z0-9]+\.sql$/', $entry) && is_file($path)) {

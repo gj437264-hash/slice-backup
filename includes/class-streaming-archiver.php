@@ -179,7 +179,7 @@ class StreamingArchiver {
             }
             if (!empty($components['root_files']) && preg_match(self::ROOT_FILES_PATTERN, $file)) {
                 $source = ABSPATH . $file;
-                if ($file === 'wp-config.php') {
+                if (strtolower($file) === 'wp-config.php') { // Windows and macOS also load it as "WP-Config.php".
                     // Never carry the live auth keys/salts or DB password off-site. The
                     // redacted copy is a work file: it goes into the job's own folder under
                     // wp-content/uploads, under an unguessable name and a .txt extension so

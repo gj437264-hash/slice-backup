@@ -1347,7 +1347,7 @@ $slice_backup_problems = array_filter(
                     <input type="number" name="keep" min="1" max="50" step="1" value="<?php echo esc_attr((string) $slice_backup_pre['keep']); ?>">
                     <span><?php esc_html_e('recovery points', 'slice-backup'); ?></span>
                 </span>
-                <small class="slicebk-field__help"><?php esc_html_e('Older recovery points are deleted. Other backups are never touched by this.', 'slice-backup'); ?></small>
+                <small class="slicebk-field__help"><?php esc_html_e('Older recovery points are deleted, except the newest one with the database and those of an update run that has just finished. Other backups are never touched by this.', 'slice-backup'); ?></small>
             </label>
 
             <?php if ($slice_backup_last !== null) : ?>

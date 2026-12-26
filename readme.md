@@ -607,6 +607,9 @@ Summary only; the full text is in `changelog.txt`.
 - Fixed: rows lost or repeated, or an endless backup, for tables with a binary primary key.
 - Fixed: a WordPress core of another version is no longer restored from the browser (it could stop the site).
 - Fixed: a hidden file in plugins or themes removed "Undo this restore".
+- Fixed: a site whose address is set in `wp-config.php` could get the wrong address after a migration; plugin tables that still hold the old address are now named.
+- Fixed: a run of more than ten updates deleted its recovery point with the database.
+- Fixed: a `wp-config.php` written with capital letters was backed up whole; a stopped `url-check` left a decrypted copy.
 - Fixed: the Home tab counted another site's or a files-only backup; clean-up could delete the only full backup.
 - Fixed: unreadable files are reported; another site's tables in the same database are left alone.
 - Fixed: failed file copies and oversized values stop a restore before the switch-over; interrupted Undo and address changes are safe to repeat; safety-copy deletion does not follow links.

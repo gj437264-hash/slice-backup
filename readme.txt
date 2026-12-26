@@ -269,6 +269,10 @@ Data-safety release.
 * Fixed: lost or repeated rows, or an endless backup, for large tables with a binary primary key. Make a new backup if you have such tables.
 * Fixed: restoring a different WordPress core version from the browser could stop the site; it is now refused before anything changes.
 * Fixed: a hidden file such as `.DS_Store` in plugins or themes removed "Undo this restore".
+* Fixed: a site whose address is set in `wp-config.php` could get the wrong address after a migration. Works with existing backups too.
+* Fixed: plugin tables in which the old address could not be changed are now named in the restore report.
+* Fixed: updating more than ten plugins in one run deleted the recovery point with the database.
+* Fixed: a `wp-config.php` written with capital letters was backed up with its passwords and keys.
 * Fixed: the Home tab counting another site's or a files-only backup, and clean-up deleting the only full backup.
 * Fixed: unreadable files are now reported; another site's tables in the same database are left alone; failed file copies and oversized database values stop a restore before the switch-over; an interrupted Undo can be run again.
 * Changed: with `DISALLOW_FILE_MODS`, or without the right to install plugins, code parts can be restored only with WP-CLI.

@@ -473,7 +473,7 @@ final class UrlCheck {
         try {
             $zipPath = $path;
             if ($encrypted) {
-                $plain = Storage::tempFile('urlcheck', 'zip');
+                $plain = Storage::tempFile('urlcheck', 'tmp'); // Not .zip: a copy left by a stopped request is not a backup.
                 $dec   = array();
                 do {
                     $done = Crypto::decryptStep($path, $plain, $passphrase, $dec, microtime(true) + 10);
